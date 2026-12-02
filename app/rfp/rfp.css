@@ -1,0 +1,19 @@
+.rfp{max-width:1180px;margin:auto;padding:24px 20px 64px}
+.rfp h1{font-size:26px;margin:0 0 4px}
+.rfp-tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:18px 0}
+.rfp-tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:10px 14px}
+.rfp-tabs button[aria-selected=true]{border-bottom-color:var(--accent);color:var(--accent);font-weight:700}
+.rfp-card{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:20px;margin-bottom:18px}
+.rfp-row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.rfp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.rfp textarea{width:100%;min-height:110px;font-family:ui-monospace,monospace;font-size:13px}
+.rfp table{border-collapse:collapse;width:100%;font-size:14px}
+.rfp th,.rfp td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+.rfp-bar{height:10px;background:#e6ebf2;border-radius:6px;overflow:hidden}
+.rfp-bar>i{display:block;height:100%;background:var(--accent);transition:width .15s}
+.rfp-bar.indet>i{width:35%!important;animation:rfp-slide 1s infinite linear}
+@keyframes rfp-slide{from{margin-left:-35%}to{margin-left:100%}}
+.rfp-tag{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;background:#eef2f7}
+.rfp-tag.done{background:#dff3e6;color:#175a31}.rfp-tag.partial{background:#fff3d6;color:#7a5200}.rfp-tag.blocked{background:#fde4e1;color:#8a2a20}
+.rfp-err{background:#fde4e1;border:1px solid #e2a39b;border-radius:6px;padding:10px 14px;margin:10px 0}
+.rfp-ok{background:#e4f4ea;border:1px solid #9fcfb0;border-radius:6px;padding:10px 14px;margin:10px 0}
