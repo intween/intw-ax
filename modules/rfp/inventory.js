@@ -14,6 +14,7 @@ export const INVENTORY = [
   { id: 'ppt', name: '제안서 PPT 채우기·구성', source: 'PptFill.gs · PptCompose.gs', status: 'blocked', where: '-', note: 'Google Slides/Drive 템플릿 의존 + AI 호출. PPTX 템플릿·AI 공급자 결정 필요. 미이식.' },
   { id: 'bid', name: '입찰공고 수집·첨부 다운로드', source: 'Bid.gs · BidBrief.gs', status: 'blocked', where: '-', note: '공공데이터 서비스키·스케줄러 필요(비밀·권한 결정). 미이식.' },
   { id: 'proposal-ai', name: 'OpenAI 연결부·일일 상한', source: 'Proposal.gs', status: 'blocked', where: '-', note: '키·비용 정책 확정 전 이식하지 않음.' },
+  { id: 'legacy-examples', name: '예시 RFP·문서 샘플', source: 'RfpExamples.gs · SampleExamples.gs', status: 'out', where: 'tests/rfp/fixtures.js', note: '이전 샘플은 이식 대상에서 제외했습니다. 새 합성 문서는 자동 테스트에서 사용합니다.' },
   { id: 'portal-access', name: 'Google 인증·계정 승인·인력·실적', source: 'Access.gs · Menu.gs · 원본 서식', status: 'done', where: '/ · /api/portal', note: '승인과 역할별 DB 접근, XLSM/XLSX 가져오기·XLSX 내려받기, 재직 및 근무형태 관리.' },
   { id: 'company-info', name: '회사 정보·사업자등록증·신용평가 파싱', source: 'Company.gs', status: 'out', where: '-', note: '회사 정보 자동 수집 및 저장은 포털 범위 밖.' },
   { id: 'birthday', name: '생일 안내 발송과 일정 트리거', source: 'Code.gs', status: 'out', where: '-', note: '메일 발송과 예약 작업은 포털 범위 밖.' },
