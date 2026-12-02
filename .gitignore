@@ -12,3 +12,11 @@ private/
 coverage/
 
 supabase/.temp/
+# Office originals and generated exports are kept outside Git.
+*.xls
+*.xlsb
+*.xlsm
+*.xlsx
+*.hwp
+*.hwpx
+*.pdf

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { strFromU8, strToU8, zipSync } from 'fflate';
 import { analyzeHwpx, fillHwpx, readHwpxArchive, HWPX_FIELDS, verifyHwpxOutputCells } from '../../modules/rfp/hwpx.js';
-import { archive, cell, table, staffFixture, performanceFixture, unknownFixture } from '../../modules/rfp/fixtures.js';
+import { archive, cell, table, staffFixture, performanceFixture, unknownFixture } from './fixtures.js';
 const staff=[{id:'staff-a',educationSchool:'합성 대학교',educationDegree:'합성 학위',name:'합성 참여인력 A',position:'합성 직위',careerYears:7,careerVerified:true,careerSource:'합성 승인 경력증빙',joinDate:'합성 입사일',birthDate:'FORBIDDEN_BIRTH',phone:'FORBIDDEN_PHONE'}, {id:'staff-b',name:'합성 참여인력 B',position:'합성 보조',careerYears:10,careerVerified:false,careerSource:'',joinDate:''}];
 const performance=[{id:'perf-a',taskName:'합성 행사 운영',client:'합성 발주기관',amount:12345,period:'합성 수행기간'}, {id:'perf-b',taskName:'합성 행사 초과',client:'합성 기관',amount:6789,period:'합성 기간'}];
 function documentText(bytes,section='Contents/section0.xml'){return strFromU8(readHwpxArchive(bytes).files.get(section));}

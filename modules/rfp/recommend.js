@@ -81,7 +81,7 @@ export function recommendPeople(briefText, staff) {
   const requirement = extractCareerRequirement(briefText), min = requirement ? requirement.years * 12 : 0;
   const people = (Array.isArray(staff) ? staff : []).filter(s => s?.employed !== false).map(s => {
     const months = careerMonths(s.career);
-    return { id: s.id ?? null, name: s.name, department: s.department, position: s.position, career: s.career, months, meets: months !== null && months >= min };
+    return { id: s.id ?? null, name: s.name, department: s.department, position: s.position, career: s.career, careerVerified: s.careerVerified, months, meets: s.careerVerified !== false && months !== null && months >= min };
   }).sort((a, b) => (a.months === null) - (b.months === null) || (b.months ?? 0) - (a.months ?? 0));
   return { requirement, people };
 }
@@ -89,7 +89,7 @@ export function recommendPeople(briefText, staff) {
 export function recommendForRfp({ name, body, bidTitle, performances, staff, now }) {
   const text = String(body || '').slice(0, 20000);
   const headings = text.split(/\n|\s{2,}/).slice(0, 6).join(' ').slice(0, 120);
-  const title = String(name || '').replace(/\.(hwpx|pdf)$/i, '').replace(/제안\s*요청서/g, ' ').trim();
+  const title = String(name || '').replace(/\.(hwp|hwpx|pdf)$/i, '').replace(/제안\s*요청서/g, ' ').trim();
   const topic = [title, String(bidTitle || '').slice(0, 150), headings].filter(Boolean).join(' ');
   const perf = matchPerformances({ name: topic }, performances, { now });
   return { field: perf.field, matches: perf.matches, ...recommendPeople(text, staff) };

@@ -17,3 +17,7 @@
 .rfp-tag.done{background:#dff3e6;color:#175a31}.rfp-tag.partial{background:#fff3d6;color:#7a5200}.rfp-tag.blocked{background:#fde4e1;color:#8a2a20}
 .rfp-err{background:#fde4e1;border:1px solid #e2a39b;border-radius:6px;padding:10px 14px;margin:10px 0}
 .rfp-ok{background:#e4f4ea;border:1px solid #9fcfb0;border-radius:6px;padding:10px 14px;margin:10px 0}
+.rfp-candidates { min-width: 0; border: 1px solid #dce4ef; border-radius: 7px; max-height: 235px; overflow: auto; padding: 4px 14px 10px; }
+.rfp-candidates label { display: flex; align-items: center; gap: 7px; margin: 6px 0; }
+.rfp-candidates input { padding: 0; accent-color: var(--accent); }
+.rfp details { margin: 13px 0; }

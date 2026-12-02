@@ -15,10 +15,11 @@ export function buildRuleBasedOrg(people, requirement) {
   const out = []; let lead = null;
   for (const p of known) {
     const role = (ROLES.find(([, m]) => p.months >= m) || ROLES[2])[0];
-    const meets = requirement ? p.months >= requirement.years * 12 : null;
+    const meets = requirement && p.careerVerified !== false ? p.months >= requirement.years * 12 : null;
+    const source = p.careerVerified === false ? '명부 재직기간' : '확인된 경력';
     const reportsTo = role === '총괄 책임자' ? '' : (lead || '');
     if (role === '총괄 책임자' && !lead) lead = p.name;
-    out.push({ id: p.id ?? null, name: p.name, role, reportsTo: role === '총괄 책임자' && lead !== p.name ? lead : reportsTo, reason: `검증 입력 경력 ${Math.floor(p.months / 12)}년 ${p.months % 12}개월` + (meets === null ? '' : meets ? ' · 요구 경력 충족' : ' · 요구 경력 미달') });
+    out.push({ id: p.id ?? null, name: p.name, role, reportsTo: role === '총괄 책임자' && lead !== p.name ? lead : reportsTo, reason: `${source} ${Math.floor(p.months / 12)}년 ${p.months % 12}개월` + (p.careerVerified === false ? ' · 해당 분야 경력 확인 필요' : meets === null ? '' : meets ? ' · 요구 경력 충족' : ' · 요구 경력 미달') });
   }
   const unknown = pool.length - known.length;
   return { roles: out.slice(0, 15), notes: unknown ? [`경력 미확인 ${unknown}명은 역할 배정에서 제외했습니다. 확인 필요.`] : [], source: 'rule' };

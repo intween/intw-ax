@@ -1,5 +1,6 @@
-/** RFP 본문 텍스트 추출 — HWPX(ZIP/XML)와 PDF만. HWP 바이너리는 추출을 약속하지 않는다. */
+/** RFP 본문 텍스트 추출 — HWP 5, HWPX와 텍스트 PDF. */
 import { readHwpxArchive } from './hwpx.js';
+import { hwpToText } from './hwp.js';
 import { DOMParser } from '@xmldom/xmldom';
 
 export const TEXT_LIMITS = Object.freeze({ pdfBytes: 25 * 1024 * 1024, pdfPages: 300, chars: 400_000 });
@@ -63,7 +64,7 @@ export async function extractText(name, bytes) {
   const kind = detectKind(name, bytes);
   if (kind === 'hwpx') return { kind, text: hwpxToText(bytes, { fileName: name }) };
   if (kind === 'pdf') return { kind, text: await pdfToText(bytes) };
-  if (kind === 'hwp') throw new Error('HWP 바이너리는 아직 직접 읽지 못합니다. 한컴에서 HWPX 또는 PDF로 저장한 뒤 올려 주세요.');
+  if (kind === 'hwp') return { kind, text: await hwpToText(bytes) };
   if (kind === 'invalid') throw new Error('파일 내용이 확장자와 일치하지 않습니다.');
-  throw new Error('HWPX, PDF만 지원합니다.');
+  throw new Error('HWP 5, HWPX, PDF를 지원합니다.');
 }

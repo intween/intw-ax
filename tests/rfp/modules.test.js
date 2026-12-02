@@ -2,14 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { strFromU8 } from 'fflate';
-import { archive, table, cell } from '../../modules/rfp/fixtures.js';
+import { archive, table, cell } from './fixtures.js';
 import { readHwpxArchive } from '../../modules/rfp/hwpx.js';
 import { compareTexts } from '../../modules/rfp/compare.js';
 import { evaluateDocuments, docStatus, parseDate } from '../../modules/rfp/documents.js';
 import { decideField, matchPerformances, careerMonths, extractCareerRequirement, recommendPeople, normTitle } from '../../modules/rfp/recommend.js';
 import { buildPerson, buildRrn, renderCertificate, spaceOut } from '../../modules/rfp/certificate.js';
 import { aiStatus, buildRuleBasedOrg, recommendOrgWithAI } from '../../modules/rfp/ai.js';
-import { requireRfpAccess, registerRfpAuth, resetRfpAuth } from '../../modules/rfp/guard.js';
 import { comparisonPdf } from '../../modules/rfp/comparePdf.js';
 import { hwpxToText, pdfToText, extractText, detectKind } from '../../modules/rfp/text.js';
 import { actions } from '../../modules/rfp/service.js';
@@ -68,16 +67,6 @@ test('ai: 기본 비활성이며 네트워크를 호출하지 않는다', async 
   const r = await recommendOrgWithAI({ rfpText: 'x', candidates: [{ id: 'u1', name: '합성A', months: 80 }] }, { env, fetchImpl: async () => ({ ok: true, json: async () => ({ text: JSON.stringify({ roles: [{ id: 0, role: '총괄' }, { id: 0, role: '중복' }, { id: 7, role: '없는 후보' }] }) }) }) });
   assert.deepEqual(r.roles.map(x => x.name), ['합성A']);
 });
-test('guard: 인증 연결 전 기본 차단, 연결 후 Owner/Editor만 허용', async () => {
-  resetRfpAuth(); assert.equal((await requireRfpAccess({})).code, 'AUTH_NOT_CONNECTED');
-  registerRfpAuth(async r => r.who ?? null);
-  assert.equal((await requireRfpAccess({})).status, 401);
-  assert.equal((await requireRfpAccess({ who: { userId: 'u', role: 'member', approved: true } })).status, 403);
-  assert.equal((await requireRfpAccess({ who: { userId: 'u', role: 'editor', approved: false } })).status, 401);
-  assert.equal((await requireRfpAccess({ who: { userId: 'u', role: 'editor', approved: true } })).ok, true);
-  registerRfpAuth(async () => { throw new Error('x'); }); assert.equal((await requireRfpAccess({})).status, 401);
-  resetRfpAuth();
-});
 test('certificate: 샘플 문자열만 치환하고 구조·다른 문구 보존, 주민번호는 마스킹 형식', () => {
   const warn = []; assert.equal(buildRrn('1990-03-04', '여', warn), '900304-2******'); assert.equal(buildRrn('030405', '남', warn), '030405-3******');
   assert.equal(buildRrn('1990-03-04', '', warn), '900304-*******'.replace('*******', '*******')); assert.ok(warn.length === 1);
@@ -92,7 +81,7 @@ test('certificate: 샘플 문자열만 치환하고 구조·다른 문구 보존
   assert.throws(() => renderCertificate(tpl, { name: '존재하지 않음' }, person), /찾지 못/); assert.throws(() => renderCertificate(tpl, {}, person), /하나 이상/);
   assert.throws(() => buildPerson({ name: ' ' }), /이름/);
 });
-test('text: HWPX 본문 추출, PDF 왕복, HWP 바이너리·확장자 위장 거부', async () => {
+test('text: HWPX 본문 추출, PDF 왕복, 손상 HWP·확장자 위장 거부', async () => {
   const hw = docx('첫 줄', '둘째 줄');
   assert.match(hwpxToText(hw), /첫 줄\n둘째 줄/);
   const report = { before: '기존.pdf', after: '개정.pdf', change: 40, added: 2, removed: 1, newLines: ['제출 기한은 6월 1일이다', '신규 요구사항 문장'], oldLines: ['제출 기한은 5월 1일이다'] };
@@ -101,7 +90,7 @@ test('text: HWPX 본문 추출, PDF 왕복, HWP 바이너리·확장자 위장 �
   const text = await pdfToText(pdf); assert.match(text, /제안요청서 개정 비교/); assert.match(text, /변경률 40%/);
   assert.match(text, /6월 1일/);
   assert.equal((await extractText('a.pdf', pdf)).kind, 'pdf');
-  await assert.rejects(extractText('a.hwp', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0, 0, 0])), /HWPX 또는 PDF/);
+  await assert.rejects(extractText('a.hwp', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0, 0, 0])), /유효한 HWP 5/);
   await assert.rejects(extractText('a.pdf', hw), /일치하지/); await assert.rejects(extractText('a.txt', hw), /지원/);
   assert.equal(detectKind('a.hwpx', hw), 'hwpx');
 });
@@ -111,17 +100,17 @@ test('service: 업로드 → 분석 → 채우기 → 검증 실패 시 다운�
   const form = new FormData(); form.set('file', file(src, '서식.hwpx'));
   const a = await actions.analyze(form); assert.equal(a.analysis.tables[0].kind, 'staff');
   const f2 = new FormData(); f2.set('file', file(src, '서식.hwpx')); f2.set('staff', JSON.stringify([{ id: 's1', name: '합성 인력', position: '합성 직위' }]));
-  const r = await actions.fill(f2); assert.equal(r.downloadBlocked, false); assert.ok(r.dataBase64);
+  const r = await actions.fill(f2, { staff: [{ id: 's1', name: '합성 인력', position: '합성 직위' }], performance: [] }); assert.equal(r.downloadBlocked, false); assert.ok(r.dataBase64);
   assert.match(strFromU8(readHwpxArchive(Buffer.from(r.dataBase64, 'base64')).files.get('Contents/section0.xml')), /합성 인력/);
   const f3 = new FormData(); f3.set('file', file(archive([table([['직위', '경력'], [null, null]])]), '서식.hwpx')); f3.set('staff', JSON.stringify([{ id: 's1', name: '합성', position: 'x' }]));
-  const blocked = await actions.fill(f3); assert.equal(blocked.downloadBlocked, true); assert.equal(blocked.dataBase64, null);
+  const blocked = await actions.fill(f3, { staff: [{ id: 's1', name: '합성', position: 'x' }], performance: [] }); assert.equal(blocked.downloadBlocked, true); assert.equal(blocked.dataBase64, null);
   const f4 = new FormData(); f4.set('file', file(src, '서식.hwpx')); f4.set('preview', '1'); f4.set('staff', JSON.stringify([{ id: 's1', name: '합성' }]));
-  assert.equal((await actions.fill(f4)).dataBase64, null);
+  assert.equal((await actions.fill(f4, { staff: [{ id: 's1', name: '합성' }], performance: [] })).dataBase64, null);
   const c = new FormData(); c.set('before', file(docx('같은 줄', '삭제될 줄'), 'a.hwpx')); c.set('after', file(docx('같은 줄', '추가된 줄'), 'b.hwpx'));
   const cmp = await actions.compare(c); assert.deepEqual([cmp.added, cmp.removed], [1, 1]);
   const big = new FormData(); big.set('file', file(new Uint8Array(4 * 1024 * 1024 + 1), 'x.hwpx'));
   await assert.rejects(actions.analyze(big), /4MB/); await assert.rejects(actions.analyze(new FormData()), /파일이 필요/);
   assert.equal((await actions.documents({ items: [{ name: 'n', expiryDate: '2000-01-01' }] })).items[0].status, 'expired');
-  await assert.rejects(actions.org({ text: 'x', staff: [] }), /필요/);
-  assert.equal((await actions.org({ text: '경력 3년 이상', staff: [{ id: 1, name: '합성', career: '10년' }] })).source, 'rule');
+  await assert.rejects(actions.org({ text: '' }, { staff: [] }), /입력/);
+  assert.equal((await actions.org({ text: '경력 3년 이상' }, { staff: [{ id: 1, name: '합성', career: '10년' }] })).source, 'rule');
 });

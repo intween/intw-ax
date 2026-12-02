@@ -32,7 +32,6 @@
 .portal-edit, .portal-import { padding: 14px; border: 1px solid #dce4ef; border-radius: 7px; margin: 0 0 16px; }
 .portal-import summary { cursor: pointer; font-weight: 600; }
 .portal-import .table-wrap { margin-top: 12px; }
-.portal-filename { overflow-wrap: anywhere; }
 .portal-pages { justify-content: flex-end; margin-top: 15px; }
 .portal td { font-size: 14px; overflow-wrap: anywhere; }
 .portal td select { padding: 5px 8px; }

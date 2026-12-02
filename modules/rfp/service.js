@@ -5,7 +5,7 @@ import { extractText } from './text.js';
 import { compareTexts } from './compare.js';
 import { comparisonPdf } from './comparePdf.js';
 import { recommendForRfp, recommendPeople } from './recommend.js';
-import { aiStatus, buildRuleBasedOrg, recommendOrgWithAI } from './ai.js';
+import { buildRuleBasedOrg } from './ai.js';
 import { buildPerson, renderCertificate } from './certificate.js';
 import { evaluateDocuments } from './documents.js';
 
@@ -26,14 +26,14 @@ function json(form, key, fallback) {
 const b64 = bytes => Buffer.from(bytes).toString('base64');
 
 export const actions = {
-  async status() { return { ai: aiStatus(), limits: { uploadBytes: MAX_UPLOAD }, formats: { fill: ['hwpx'], text: ['hwpx', 'pdf'], unsupported: ['hwp'] } }; },
+  async status() { return { ai: { enabled: false }, limits: { uploadBytes: MAX_UPLOAD }, formats: { fill: ['hwpx'], text: ['hwp', 'hwpx', 'pdf'] } }; },
   async analyze(form) {
     const { name, bytes } = await fileBytes(form, 'file');
     return { analysis: analyzeHwpx(bytes, { fileName: name }), requirements: extractSubmissionRequirements(bytes, { fileName: name }) };
   },
-  async fill(form) {
+  async fill(form, { staff, performance }) {
     const { name, bytes } = await fileBytes(form, 'file');
-    const out = fillHwpx(bytes, { fileName: name, mappings: json(form, 'mappings', undefined), staff: json(form, 'staff', []), performance: json(form, 'performance', []) });
+    const out = fillHwpx(bytes, { fileName: name, mappings: json(form, 'mappings', undefined), staff, performance });
     const { verification, ...rest } = out.report;
     const summary = { ...rest, verification: { matchedStaffIds: verification.matchedStaffIds, matchedPerformanceIds: verification.matchedPerformanceIds, missingStaffIds: verification.missingStaffIds, missingPerformanceIds: verification.missingPerformanceIds, checkedCells: verification.checkedCells, missingFields: verification.missingFields } };
     const blocked = verification.missingStaffIds.length + verification.missingPerformanceIds.length > 0;
@@ -53,20 +53,19 @@ export const actions = {
     if (!body || typeof body !== 'object') throw new UserError('보고서가 필요합니다.');
     return { fileName: '제안요청서_개정비교.pdf', bytes: await comparisonPdf(body) };
   },
-  async recommend(body) {
+  async recommend(body, { staff, performance }) {
     if (!body || typeof body !== 'object') throw new UserError('요청이 올바르지 않습니다.');
-    return recommendForRfp({ name: body.name, body: body.body, bidTitle: body.bidTitle, performances: body.performances, staff: body.staff });
+    return recommendForRfp({ name: body.name, body: body.body, bidTitle: body.bidTitle, performances: performance, staff });
   },
-  async org(body) {
-    const text = String(body?.text || ''), staff = Array.isArray(body?.staff) ? body.staff : [];
-    if (!staff.length || !text.trim()) throw new UserError('본문과 인력 후보가 필요합니다.');
+  async org(body, { staff }) {
+    const text = String(body?.text || '').slice(0, 60000);
+    if (!text.trim()) throw new UserError('본문을 입력해 주세요.');
     const { requirement, people } = recommendPeople(text, staff);
-    if (body.useAi === true) return recommendOrgWithAI({ rfpText: text, candidates: people });
     return buildRuleBasedOrg(people, requirement);
   },
-  async certificate(form) {
+  async certificate(form, { person: employee }) {
     const { name, bytes } = await fileBytes(form, 'template');
-    const person = buildPerson(json(form, 'person', {}));
+    const person = buildPerson({ name: employee.name, dept: employee.department, title: employee.position, joinDate: employee.hired_on });
     const out = renderCertificate(bytes, json(form, 'sample', {}), person, { fileName: name });
     return { fileName: out.fileName, replaced: out.replaced, warnings: out.warnings, dataBase64: b64(out.bytes) };
   },
