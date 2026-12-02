@@ -10,3 +10,5 @@ uploads/
 exports/
 private/
 coverage/
+
+supabase/.temp/
