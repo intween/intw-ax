@@ -1,0 +1,19 @@
+/** Apps Script → Next.js 기능 인벤토리. status: done(이식·테스트) | partial | blocked(외부 결정/권한 필요) | out(범위 밖 담당) */
+export const INVENTORY = [
+  { id: 'cert', name: '재직증명서 발급', source: 'Certificate.gs', status: 'done', where: 'modules/rfp/certificate.js · /api/rfp/certificate', note: '양식 HWPX의 샘플 문구를 치환, 재열기 검증. 주민번호는 마스킹 형식만. 양식·샘플 문구는 요청마다 입력(저장소에 두지 않음). Drive 저장·링크 공유는 이식하지 않음.' },
+  { id: 'docs', name: '입찰행정서류 유효기간', source: 'Documents.gs', status: 'partial', where: 'modules/rfp/documents.js · /api/rfp/documents', note: '만료일 기준 상태 재계산(만료/임박/정상). 시트 읽기·Drive 링크는 DB/Storage 연결(통합 담당) 후.' },
+  { id: 'hwpx-analyze', name: 'HWPX 서식 구조 분석·표 분류', source: 'FormAnalyzer.gs', status: 'done', where: 'modules/rfp/hwpx.js · /api/rfp/analyze', note: '인력/실적/미확인 분류, 머리글·라벨형 판정, 개인정보 열 제외. ZIP/XML 안전 검사.' },
+  { id: 'hwpx-fill', name: 'HWPX 미리보기·채우기·다운로드', source: 'FormFill.gs', status: 'done', where: 'modules/rfp/hwpx.js · /api/rfp/fill', note: '빈 칸만 채움, 산출물 재열기 검증, 누락 시 다운로드 차단. 한컴 렌더링은 미검증. 입력 인력·실적은 호출자가 전달(DB 연결 전 합성 JSON).' },
+  { id: 'requirements', name: '제출 서식·필수 요건 추출', source: 'FormFill.gs(extractFormIndex_)', status: 'done', where: 'modules/rfp/requirements.js', note: '원문 위치(section·문단)를 붙임. 추론 없음.' },
+  { id: 'text', name: 'RFP 본문 추출 HWPX/PDF', source: 'BidBrief.gs · FormFill.gs', status: 'done', where: 'modules/rfp/text.js · /api/rfp/text', note: 'PDF는 텍스트 PDF만(스캔본 OCR 미지원).' },
+  { id: 'hwp', name: 'HWP(바이너리) 읽기', source: 'HwpConversion.html', status: 'blocked', where: '-', note: '원본은 브라우저 변환 라이브러리 사용. 보존 가능한 라이브러리 미선정 — 한컴에서 HWPX/PDF로 저장 안내. 지원한다고 표시하지 않음.' },
+  { id: 'compare', name: '제안요청서 개정 비교', source: 'RfpReview.gs', status: 'done', where: 'modules/rfp/compare.js · /api/rfp/compare', note: '줄 단위 비교. 서식·배치 변경은 포함하지 않음.' },
+  { id: 'compare-pdf', name: '버전 비교 PDF 내려받기', source: 'RfpReview.gs', status: 'done', where: 'modules/rfp/comparePdf.js · /api/rfp/compare-pdf', note: 'pdf-lib + Noto Sans KR(@fontsource, OFL). 한글 글리프 범위는 번들 서브셋에 한정.' },
+  { id: 'recommend', name: '수행실적·참여인력 추천', source: 'Recommend.gs', status: 'done', where: 'modules/rfp/recommend.js · /api/rfp/recommend', note: '제목 유사도(Dice)+분야/발주처/최근성, 경력 요건 판정. 자료는 호출자가 전달.' },
+  { id: 'org', name: 'AI 조직도 추천', source: 'RfpReview.gs(recommendRfpTeam)', status: 'partial', where: 'modules/rfp/ai.js · /api/rfp/org', note: '규칙 기반 초안은 동작. 외부 AI는 공급자·비용·보존정책 승인 전 비활성(환경변수로만 켬).' },
+  { id: 'ppt', name: '제안서 PPT 채우기·구성', source: 'PptFill.gs · PptCompose.gs', status: 'blocked', where: '-', note: 'Google Slides/Drive 템플릿 의존 + AI 호출. PPTX 템플릿·AI 공급자 결정 필요. 미이식.' },
+  { id: 'bid', name: '입찰공고 수집·첨부 다운로드', source: 'Bid.gs · BidBrief.gs', status: 'blocked', where: '-', note: '공공데이터 서비스키·스케줄러 필요(비밀·권한 결정). 미이식.' },
+  { id: 'proposal-ai', name: 'OpenAI 연결부·일일 상한', source: 'Proposal.gs', status: 'blocked', where: '-', note: '키·비용 정책 확정 전 이식하지 않음.' },
+  { id: 'hr-leave-expense', name: '인사·연차·경비·대시보드', source: 'Leave/AnnualLeave/Expense/Dashboard/Company.gs', status: 'out', where: '-', note: '문서/RFP 범위 밖. 다른 담당.' },
+];
+export const STATUS_LABEL = { done: '이식·테스트 완료', partial: '일부 완료', blocked: '외부 결정 필요', out: '범위 밖' };

@@ -5,16 +5,24 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 3000",
     "build": "next build",
-    "start": "next start --hostname 127.0.0.1 --port 3000"
+    "start": "next start --hostname 127.0.0.1 --port 3000",
+    "test:rfp": "node --test tests/rfp/*.test.js",
+    "test:portal": "node --test tests/portal/*.test.mjs"
   },
   "engines": {
     "node": ">=22.0.0"
   },
   "dependencies": {
+    "@fontsource/noto-sans-kr": "5.3.1",
+    "@pdf-lib/fontkit": "1.1.1",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.120.0",
+    "@xmldom/xmldom": "0.9.12",
     "exceljs": "4.4.0",
+    "fflate": "0.8.3",
     "next": "16.4.6",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "yauzl": "3.3.1"
