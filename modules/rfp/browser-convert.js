@@ -1,8 +1,8 @@
-const LIMIT = 10 * 1024 * 1024;
+const LIMIT = 40 * 1024 * 1024, OUT_LIMIT = 80 * 1024 * 1024;
 
 export async function convertLegacyHwp(file, setProgress) {
   if (!/\.hwp$/i.test(file.name) || !file.size || file.size > LIMIT) {
-    throw new Error('10MB 이하의 HWP 5 문서를 선택하세요.');
+    throw new Error('40MB 이하의 HWP 5 문서를 선택하세요.');
   }
   setProgress({ phase: '브라우저에서 파일 읽는 중', pct: null });
   const buffer = await file.arrayBuffer();
@@ -21,7 +21,7 @@ export async function convertLegacyHwp(file, setProgress) {
     worker.postMessage(buffer, [buffer]);
   });
   setProgress({ phase: '변환된 문서 구조 검증 중', pct: null });
-  if (!result.output?.length || result.output.length > LIMIT || !result.xml?.length ||
+  if (!result.output?.length || result.output.length > OUT_LIMIT || !result.xml?.length ||
       !result.names?.some(name => /^Contents\/section\d+\.xml$/.test(name))) {
     throw new Error('변환된 HWPX에 본문이 없습니다.');
   }

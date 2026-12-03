@@ -5,6 +5,8 @@ import { convertLegacyHwp } from '../../modules/rfp/browser-convert';
 import { hwpxToPdf } from '../../modules/rfp/browser-pdf';
 import { suggestedSelection } from '../../modules/rfp/form-suggestions';
 import { useDisplay } from '../../lib/use-display';
+import { restoreBinaries, SERVER_LIMIT, serverCopy } from '../../modules/rfp/skeleton';
+import { PlanTab, SampleBar } from './PlanTab';
 
 /** 실제 진행률: 업로드 바이트(XHR upload.onprogress) → 서버 처리(응답 대기) → 완료. */
 function call(action, body, onState, { blob = false, eta = null } = {}) {
@@ -139,14 +141,15 @@ function FillTab({ candidates, previous, remember }) {
     Object.entries(extra).forEach(([key, value]) => form.set(key, value));
     return form;
   };
-  const withServerSize = (doc) => {
-    if (doc.size > 4 * 1024 * 1024) throw new Error('변환본은 내려받을 수 있습니다. 서식을 채우려면 필요한 쪽만 남긴 4MB 이하 문서를 올려 주세요.');
-    return doc;
+  // 4MB가 넘는 문서는 그림을 뺀 뼈대만 서버로 보내고, 받은 결과에 이 브라우저가 그림을 다시 넣는다.
+  const withPictures = async (b64) => {
+    const filled = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    return template.size <= SERVER_LIMIT ? filled : restoreBinaries(filled, new Uint8Array(await template.arrayBuffer()));
   };
   const open = () => setup.run(async progress => {
     const doc = /\.hwp$/i.test(source.name) ? await convertLegacyHwp(source, progress) : source;
     setTemplate(doc);
-    const result = await call('analyze', prepareForm(withServerSize(doc)), progress, { eta: 10 });
+    const result = await call('analyze', prepareForm(await serverCopy(doc)), progress, { eta: 10 });
     setAnalysis(result);
     remember({ source, template: doc, analysis: result });
     return result;
@@ -168,7 +171,7 @@ function FillTab({ candidates, previous, remember }) {
   });
   // format: 'hwpx'는 채운 파일 그대로, 'pdf'는 채운 HWPX를 이 브라우저에서 쪽 이미지 PDF로 바꿔 내려받는다.
   const fill = (preview, format = 'hwpx') => apply.run(async progress => {
-    const form = prepareForm(withServerSize(template), {
+    const form = prepareForm(await serverCopy(template), {
       staffIds: JSON.stringify(staff), performanceIds: JSON.stringify(perf), format,
       ...(apply.result?.plan ? { plan: JSON.stringify(apply.result.plan) } : {}),
       ...(preview ? { preview: '1' } : {}), ...(mapping.trim() ? { mappings: mapping } : {}),
@@ -177,14 +180,14 @@ function FillTab({ candidates, previous, remember }) {
     const eta = (!apply.result?.plan && staff.length && analysis?.aiPlan ? 40 : 8) + (format === 'pdf' && !preview ? 20 : 0);
     const result = await call('fill', form, progress, { eta });
     if (!preview && result.dataBase64) {
+      const bytes = await withPictures(result.dataBase64);
       if (format === 'pdf') {
-        const bytes = Uint8Array.from(atob(result.dataBase64), c => c.charCodeAt(0));
         const pdf = await hwpxToPdf(bytes, progress);
         progress(null);
         download(new Blob([pdf.bytes], { type: 'application/pdf' }), result.fileName.replace(/\.hwpx$/i, '') + '.pdf');
         return { ...result, saved: `PDF ${pdf.pages}쪽` };
       }
-      download(result.dataBase64, result.fileName, 'application/hwp+zip');
+      download(new Blob([bytes], { type: 'application/hwp+zip' }), result.fileName);
       return { ...result, saved: 'HWPX' };
     }
     return result;
@@ -215,6 +218,7 @@ function FillTab({ candidates, previous, remember }) {
       <p>일반 HWP 5.0~5.1은 이 브라우저 안에서 HWPX로 바꿉니다. 원본은 변환 서버에 보내지 않습니다. 분석과 채우기에는 변환본을 사용합니다. 변환 후 도형·쪽 배치·글꼴은 한컴에서 원본과 비교하세요.</p>
     </Help></div>
     <p className="muted">HWP 또는 HWPX 서식을 열고, 분석 결과에 맞춰 인력과 실적을 선택하세요.</p>
+    <SampleBar kind="rfp" disabled={busy} onPick={changeFile} />
     <FileDrop formats={['hwp', 'hwpx']} label="HWP 또는 HWPX 서식 파일" file={source} disabled={busy} select={changeFile} />
     <div className="rfp-row">
       {previous && previous.source !== source && <button type="button" disabled={busy} onClick={restore}>직전 서식 다시 열기</button>}
@@ -346,7 +350,7 @@ function RecTab() {
       {r.org && <><h3>조직도 초안 · 규칙 기반</h3><ul>{r.org.roles.map(x => <li key={x.name}><strong>{x.role}</strong> {x.name}{x.reportsTo ? ` → ${x.reportsTo}` : ''} <small className="muted">{x.reason}</small></li>)}{r.org.notes.map(n => <li key={n}>{n}</li>)}</ul></>}</>}</section>;
 }
 
-const TABS = [['text', '제안요청서 읽기·개정 비교'], ['fill', '서식 채우기 (HWP 변환 포함)'], ['rec', '인력·실적 추천'], ['docs', '제출서류 유효기간']];
+const TABS = [['text', '제안요청서 읽기·개정 비교'], ['fill', '서식 채우기 (HWP 변환 포함)'], ['plan', '세부계획안 작성'], ['rec', '인력·실적 추천'], ['docs', '제출서류 유효기간']];
 export { call, download, FileDrop, CandidateList, Help, useTask, Status, Progress, useCandidates };
 export default function RfpClient({ canManage, initialTool }) {
   const [section, setTab] = useWorkspaceSection('tool', 'fill', initialTool);
@@ -356,5 +360,5 @@ export default function RfpClient({ canManage, initialTool }) {
   const candidates = useCandidates(tab === 'fill');
   return <div className="rfp ax-inner">
     <div className="rfp-tabs" role="tablist" aria-label="제안서 도구">{tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
-    {tab === 'text' && <TextTab />}{tab === 'fill' && <FillTab candidates={candidates} previous={previous} remember={remember} />}{tab === 'rec' && <RecTab />}{tab === 'docs' && <DocsTab />}</div>;
+    {tab === 'text' && <TextTab />}{tab === 'fill' && <FillTab candidates={candidates} previous={previous} remember={remember} />}{tab === 'plan' && <PlanTab />}{tab === 'rec' && <RecTab />}{tab === 'docs' && <DocsTab />}</div>;
 }

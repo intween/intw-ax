@@ -10,6 +10,8 @@ import { applyTeamPlan, ruleTeamPlan, sanitizeTeamPlan } from './team-plan.js';
 import { aiPlanEnabled, aiTeamPlan } from './ai-plan.js';
 import { buildPerson, renderCertificate } from './certificate.js';
 import { evaluateDocuments } from './documents.js';
+import { applyPlan, chunkUnits, outlineOf, planUnits } from '../plan/doc.js';
+import { PLAN_MODES, PLAN_RFP_CHARS, writePlanChunk } from '../plan/ai.js';
 
 export const MAX_UPLOAD = 4 * 1024 * 1024; // Vercel 함수 요청 본문 한도(4.5MB) 안쪽
 export class UserError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
@@ -95,5 +97,26 @@ export const actions = {
     return { fileName: out.fileName, replaced: out.replaced, warnings: out.warnings, dataBase64: b64(out.bytes) };
   },
   async documents(body) { return { items: evaluateDocuments(body?.items) }; },
+  // 세부계획안: 뼈대 HWPX(그림 뺀 것)의 문단을 뽑고(plan-units), 묶음마다 Claude가 다시 쓰고(plan-write), 한 번에 적용(plan-apply).
+  async 'plan-units'(form) {
+    const { name, bytes } = await fileBytes(form, 'file');
+    if (!/\.hwpx$/i.test(name)) throw new UserError('세부계획안 양식은 HWPX(또는 화면에서 HWPX로 바꾼 HWP)만 쓸 수 있습니다.');
+    const units = planUnits(bytes, { fileName: name });
+    if (!units.length) throw new UserError('양식에서 글이 있는 문단을 찾지 못했습니다.');
+    // 제안요청서 글은 화면이 'text'로 먼저 뽑아 rfpText로 보낸다(큰 문서도 4MB 한도 안에서 다루려고).
+    const rfpText = String(form.get('rfpText') || '').slice(0, PLAN_RFP_CHARS);
+    return { units, chunks: chunkUnits(units).map(chunk => chunk.map(u => u.id)), outline: outlineOf(units), rfpText, ai: aiPlanEnabled(), modes: PLAN_MODES };
+  },
+  async 'plan-write'(body) {
+    const b = body && typeof body === 'object' ? body : {};
+    return writePlanChunk({ mode: b.mode, topic: b.topic, direction: b.direction, rfpText: b.rfpText, outline: b.outline, units: b.units, part: b.part });
+  },
+  async 'plan-apply'(form) {
+    const { name, bytes } = await fileBytes(form, 'file');
+    const out = applyPlan(bytes, json(form, 'replacements', []), { fileName: name });
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const title = String(form.get('title') || '').replace(/[\\/:*?"<>|]/g, '').trim().slice(0, 60);
+    return { fileName: `${title || name.replace(/(_변환)?\.hwpx$/i, '')}_세부계획안_${stamp}.hwpx`, report: out.report, dataBase64: b64(out.bytes) };
+  },
 };
-export const FORM_ACTIONS = new Set(['analyze', 'fill', 'text', 'compare', 'certificate']);
+export const FORM_ACTIONS = new Set(['analyze', 'fill', 'text', 'compare', 'certificate', 'plan-units', 'plan-apply']);

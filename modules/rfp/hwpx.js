@@ -55,6 +55,8 @@ function parseXml(bytes) {
 }
 
 /** Strict ZIP central-directory preflight, followed by bounded individual inflation. */
+/** 다른 HWPX 모듈(세부계획안)이 같은 안전한 파서를 쓰도록 내보낸다. */
+export const xmlTools = Object.freeze({ parseXml:(bytes)=>parseXml(bytes), children:(n,t)=>children(n,t), descendants:(n,t,s)=>descendants(n,t,s), localName:(n)=>localName(n) });
 export function readHwpxArchive(input,{fileName='서식.hwpx'}={}) {
   if(!/\.hwpx$/i.test(fileName)) fail('HWPX만 지원합니다. HWP 바이너리는 한컴에서 HWPX로 저장한 뒤 사용하세요.');
   const bytes=asBytes(input);if(!bytes.length || bytes.length>HWPX_LIMITS.fileBytes)fail('HWPX는 10MB 이하만 지원합니다.');

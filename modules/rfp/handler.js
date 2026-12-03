@@ -5,6 +5,7 @@ import { logActivity } from '../../lib/activity.mjs';
 /** 내려받기 결과만 기록한다(미리보기·검증·차단은 남기지 않음). */
 export function rfpActivity(action, input, result) {
   if (action === 'compare-pdf') return { action: 'rfp.compare_pdf', label: '제안요청서 개정 비교 PDF', fileName: result.fileName, format: 'pdf', detail: { added: Number(input?.added) || 0, removed: Number(input?.removed) || 0 } };
+  if (action === 'plan-apply' && result?.dataBase64) return { action: 'rfp.plan', label: `세부계획안 작성 · 문단 ${result.report?.changed ?? 0}개`, fileName: result.fileName, format: 'hwpx', detail: { changed: result.report?.changed ?? 0 } };
   if (action !== 'fill' || !result?.dataBase64) return null;
   const pdf = input?.get?.('format') === 'pdf';
   const count = key => { try { return JSON.parse(input.get(key) || '[]').length; } catch { return 0; } };

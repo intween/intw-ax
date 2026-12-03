@@ -36,3 +36,16 @@
 .rfp-drop { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:14px; border:2px dashed #bacbe0; border-radius:10px; overflow-wrap:anywhere; }
 .rfp-drop-over { border-color:var(--accent); background:#eef4ff; }
 .rfp-drop .rfp-err { width:100%; margin:0; }
+.rfp-samples { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 10px; }
+.rfp-chip { display:inline-flex; align-items:stretch; border:1px solid #bacbe0; border-radius:16px; overflow:hidden; background:#f3f7fd; }
+.rfp-chip button { border:0; border-radius:0; background:none; padding:5px 12px; font-size:13px; max-width:420px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rfp-chip button:hover:not(:disabled) { background:#e3edfb; }
+.rfp-chip .rfp-chip-x { padding:5px 9px; border-left:1px solid #d3deec; color:#8a2a20; }
+.rfp-chip-add { border:1px dashed #91a8c2; border-radius:16px; background:none; padding:5px 12px; font-size:13px; }
+.rfp-samples .rfp-err { margin:0; padding:4px 10px; }
+.rfp-modes { display:grid; gap:8px; }
+.rfp-modes label { display:grid; grid-template-columns:auto 1fr; column-gap:8px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--paper); cursor:pointer; }
+.rfp-modes label.on { border-color:var(--accent); background:#eef4ff; }
+.rfp-modes small { grid-column:2; }
+.rfp-step label { display:block; margin:8px 0; }
+.rfp-step textarea { font-family:inherit; font-size:14px; }
