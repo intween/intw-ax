@@ -53,7 +53,7 @@ export default function WorkspaceShell({ role, active, owner = false, onSection,
     <a className="skip" href="#portal-main">본문으로 이동</a>
     <header className="portal-header">
       <Link href="/" className="portal-logo"><img src="/intween-logo.png" alt="" width="38" height="38" />
-        <span className="ax-brand"><strong>인트윈 기획실</strong></span></Link>
+        <span className="ax-brand"><strong>INTWEEN <em>Atlas</em></strong><small>기획실 업무 허브</small></span></Link>
       {active && <nav className="ax-header-nav" aria-label="업무 메뉴">
         {links.filter(([, , , restricted]) => !restricted || owner).map(([id, url, label]) =>
           <Link key={id} href={url} aria-current={active === id ? 'page' : undefined}

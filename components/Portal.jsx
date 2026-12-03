@@ -363,7 +363,7 @@ export default function Portal({ authError, initialSession, initialView }) {
         {tab === 'access' && owner && <Access session={session} />}
       </>}
     </> : session && <section className="portal-card portal-signin">
-      <h1>{session.role === 'pending' ? '관리자 승인 대기' : session.role === 'unverified' ? '이메일 확인이 필요합니다' : '인트윈 기획실'}</h1>
+      <h1>{session.role === 'pending' ? '관리자 승인 대기' : session.role === 'unverified' ? '이메일 확인이 필요합니다' : 'INTWEEN Atlas'}</h1>
       {session.role === 'pending' && <><p>Owner가 요청을 승인하면 업무 메뉴에 접근할 수 있습니다.</p><button onClick={refresh} disabled={Boolean(status.busy)}>승인 상태 확인</button></>}
       {session.role === 'unverified' && <p>이메일 확인을 마친 Google 계정으로 다시 로그인해 주세요.</p>}
       {session.role === 'signed_out' && <>

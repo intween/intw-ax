@@ -51,7 +51,9 @@
 .portal-logo { color:#172944; text-decoration:none; }
 .portal-logo img { object-fit:contain; }
 .portal-logo .ax-brand { width:auto; height:auto; padding:0; color:inherit; background:none; display:flex; align-items:baseline; gap:12px; font-size:16px; letter-spacing:.02em; }
-.ax-brand small { color:var(--muted); letter-spacing:0; }
+.ax-brand small { color:var(--muted); letter-spacing:0; font-size:13px; font-weight:500; }
+.ax-brand strong { font-weight:800; letter-spacing:.06em; }
+.ax-brand em { font-style:normal; font-weight:600; letter-spacing:.01em; color:var(--accent); }
 .portal-main { max-width:1260px; }
 .portal-nav { margin:0 0 22px; }
 .portal-nav a:hover,.portal-nav button:hover { background:#eaf0fa; }
