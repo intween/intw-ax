@@ -308,8 +308,8 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
   const output={};for(const name of ['mimetype',...Array.from(archive.files.keys()).filter(name=>name!=='mimetype')])output[name]=[archive.files.get(name),{level:name==='mimetype'?0:6}];
   const bytes=zipSync(output);
   report.verification=verifyWrittenCells(bytes,writes,{staff,performance},fileName);
-  if(report.verification.missingStaffIds.length||report.verification.missingPerformanceIds.length)report.warnings.push('선택한 데이터 일부의 성명·과업명이 산출물에 반영되지 않았습니다. 누락 ID를 확인하고 다운로드를 중단하세요.');
-  if(report.verification.missingFields.length)report.warnings.push('선택한 데이터에 매핑되지 않은 필드가 있습니다. verification.missingFields의 항목별 매핑을 확인하세요.');
+  if(report.verification.missingStaffIds.length||report.verification.missingPerformanceIds.length)report.warnings.push('선택한 인력·실적 중 일부가 서식에 들어가지 않았습니다(빈 행 부족 등). 선택을 줄이거나 표 매핑을 확인해 주세요.');
+  if(report.verification.missingFields.length)report.warnings.push('서식 칸 중 명부·실적에 값이 없는 항목은 비워 두었습니다(예: 학력, 자격증). 한컴에서 확인 후 채워 주세요.');
   report.warnings.push('미리보기 이미지·Preview 텍스트는 원본 그대로입니다. 한컴에서 본문을 열고 다시 저장하세요.');
   const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+Z$/,'Z');
   return {bytes,fileName:fileName.replace(/\.hwpx$/i,'')+`_작성_${stamp}.hwpx`,report};
