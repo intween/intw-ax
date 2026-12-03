@@ -3,9 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useWorkspaceSection } from '../../components/WorkspaceShell';
 import { convertLegacyHwp } from '../../modules/rfp/browser-convert';
 import { suggestedSelection } from '../../modules/rfp/form-suggestions';
-import { CERTIFICATE_MARKERS } from '../../modules/rfp/certificate-markers';
 
-const STATUS = { done: '이식·테스트 완료', partial: '일부 완료', blocked: '외부 결정 필요', out: '범위 밖' };
 /** 실제 진행률: 업로드 바이트(XHR upload.onprogress) → 서버 처리(응답 대기) → 완료. */
 function call(action, body, onState, { blob = false } = {}) {
   return new Promise((resolve, reject) => {
@@ -260,75 +258,6 @@ function TextTab() {
     {r?.cmp && <><p>변경률 <strong>{r.cmp.change}%</strong> · 추가 {r.cmp.added}줄 · 삭제 {r.cmp.removed}줄</p><div className="rfp-grid"><div><h3>추가</h3><ol>{r.cmp.newLines.map(l => <li key={l}>{l}</li>)}</ol></div><div><h3>삭제</h3><ol>{r.cmp.oldLines.map(l => <li key={l}>{l}</li>)}</ol></div></div><button onClick={pdf} disabled={t.busy}>비교 PDF 내려받기</button></>}</section></>;
 }
 
-const certFields = [
-  ['name', '성명'], ['dept', '부서'], ['title', '직위'], ['period', '재직기간'],
-  ['sentence', '증명 문구'], ['issued', '발급일'],
-];
-
-function CertTab({ candidates }) {
-  const t = useTask();
-  const [employeeId, setEmployeeId] = useState(''), [search, setSearch] = useState('');
-  const [template, setTemplate] = useState(null), [sample, setSample] = useState({});
-  const [custom, setCustom] = useState(false);
-  const staff = candidates.data?.staff ?? [];
-  const people = staff.filter(row => row.id === employeeId || [row.name, row.department].join(' ').includes(search.trim()));
-  const selected = staff.find(row => row.id === employeeId);
-  const prepare = () => t.run(async progress => {
-    let document = template;
-    if (!document) {
-      progress({ phase: '기본 양식 준비 중', pct: null });
-      const response = await fetch('/rfp/employment-template.hwpx');
-      if (!response.ok) throw new Error('기본 양식을 가져오지 못했습니다.');
-      document = new File([await response.blob()], '재직증명서_기본_양식.hwpx');
-    }
-    if (/\.hwp$/i.test(document.name)) document = await convertLegacyHwp(document, progress);
-    const form = new FormData();
-    form.set('template', document);
-    form.set('employeeId', employeeId);
-    form.set('sample', JSON.stringify(custom ? sample : CERTIFICATE_MARKERS));
-    return call('certificate', form, progress);
-  });
-  return <section className="rfp-card">
-    <div className="rfp-heading"><h2>재직증명서 자동 작성</h2><Help label="증명서 자동 작성">
-      <p>명부의 성명, 부서, 직위, 입사일과 발급일을 자동 입력합니다. 기본 양식은 검토용이며 제출 전에 회사 확인과 날인이 필요합니다.</p>
-    </Help></div>
-    <label>인력 검색 <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="이름 또는 부서" /></label>
-    <label>발급 대상 <select value={employeeId} disabled={t.busy} onChange={event => { setEmployeeId(event.target.value); t.setResult(null); }}>
-      <option value="">재직 인력 선택</option>
-      {people.map(row => <option key={row.id} value={row.id}>{row.name} · {row.department || '부서 미기재'}</option>)}
-    </select></label>
-    {selected && <p className="rfp-ok" role="status">{selected.name}{selected.department ? ` · ${selected.department}` : ''}의 명부 정보로 작성합니다.</p>}
-    {candidates.pending && <Progress state={{ phase: '재직 명부 조회 중', pct: null }} />}
-    {candidates.error && <p className="rfp-err" role="alert">{candidates.error}</p>}
-    <details className="rfp-mapping"><summary>회사 양식 사용 (선택)</summary>
-      <FileDrop formats={['hwp', 'hwpx']} label="회사 양식 파일" file={template} disabled={t.busy}
-        select={document => { setTemplate(document); t.setResult(null); }} />
-      {template && <button type="button" disabled={t.busy} onClick={() => {
-        setTemplate(null); setCustom(false); t.setResult(null);
-      }}>기본 양식 사용</button>}
-      <p>양식의 <code>{'{{성명}}'}</code> 같은 표식을 자동 인식합니다. 기존 샘플 문구는 아래에서 연결할 수 있습니다.</p>
-      <div className="rfp-row">
-        <a href="/rfp/employment-template.hwpx" download>기본 표식 양식 받기</a>
-        <Help label="회사 양식"><p>성명, 부서, 직위, 재직기간, 증명문구, 발급일을 이중 중괄호로 감싸 개별 자리로 배치하세요. 샘플에 실제 개인정보가 들어 있는 양식은 제거한 뒤 사용하세요.</p></Help>
-      </div>
-      {template && <label className="rfp-row"><input type="checkbox" checked={custom} onChange={event => {
-        setCustom(event.target.checked); t.setResult(null);
-      }} /> 기존 양식의 샘플 문구 직접 지정</label>}
-      {custom && <div className="rfp-grid">{certFields.map(([key, label]) => <label key={key}>{label}
-        <input maxLength={500} value={sample[key] ?? ''} onChange={event => {
-          setSample({ ...sample, [key]: event.target.value }); t.setResult(null);
-        }} />
-      </label>)}</div>}
-    </details>
-    <div className="rfp-row">
-      <button className="primary" onClick={prepare} disabled={t.busy || !employeeId}>자동 채우고 검증</button>
-      {t.result && <button onClick={() => download(t.result.dataBase64, t.result.fileName, 'application/hwp+zip')}>작성된 HWPX 내려받기</button>}
-    </div>
-    <Status t={t} />
-    {t.result && <p className="rfp-ok" role="status">{t.result.replaced}곳을 채웠습니다. 제출 전 한컴에서 성명과 재직기간을 확인하세요. {t.result.warnings.join(' ')}</p>}
-  </section>;
-}
-
 function DocsTab() {
   const t = useTask();
   const [items, setItems] = useState([{ name: '', org: '', expiryDate: '', note: '' }]);
@@ -373,18 +302,15 @@ function RecTab() {
       {r.org && <><h3>조직도 초안 · 규칙 기반</h3><ul>{r.org.roles.map(x => <li key={x.name}><strong>{x.role}</strong> {x.name}{x.reportsTo ? ` → ${x.reportsTo}` : ''} <small className="muted">{x.reason}</small></li>)}{r.org.notes.map(n => <li key={n}>{n}</li>)}</ul></>}</>}</section>;
 }
 
-function InventoryTab({ inventory }) {
-  return <section className="rfp-card"><h2>기능 인벤토리 (Apps Script → Next.js)</h2><table><thead><tr><th>기능</th><th>원본</th><th>상태</th><th>비고</th></tr></thead><tbody>{inventory.map(i => <tr key={i.id}><td>{i.name}</td><td>{i.source}</td><td><span className={`rfp-tag ${i.status}`}>{STATUS[i.status]}</span></td><td>{i.note}</td></tr>)}</tbody></table></section>;
-}
-
-const TABS = [['fill', 'HWP 변환·서식 채우기'], ['text', '본문·개정 비교'], ['cert', '재직증명서'], ['docs', '서류 유효기간'], ['rec', '추천'], ['inv', '인벤토리']];
-export default function RfpClient({ inventory, canManage, initialTool }) {
+const TABS = [['text', '제안요청서 읽기·개정 비교'], ['fill', '서식 채우기 (HWP 변환 포함)'], ['rec', '인력·실적 추천'], ['docs', '제출서류 유효기간']];
+export { call, download, FileDrop, CandidateList, Help, useTask, Status, Progress, useCandidates };
+export default function RfpClient({ canManage, initialTool }) {
   const [section, setTab] = useWorkspaceSection('tool', 'fill', initialTool);
   const [previous, remember] = useState(null);
-  const tabs = canManage ? TABS : TABS.filter(([id]) => !['cert', 'docs'].includes(id));
+  const tabs = canManage ? TABS : TABS.filter(([id]) => id !== 'docs');
   const tab = tabs.some(([id]) => id === section) ? section : 'fill';
-  const candidates = useCandidates(tab === 'fill' || tab === 'cert');
+  const candidates = useCandidates(tab === 'fill');
   return <div className="rfp ax-inner">
-    <div className="rfp-tabs" role="tablist">{tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
-    {tab === 'fill' && <FillTab candidates={candidates} previous={previous} remember={remember} />}{tab === 'text' && <TextTab />}{tab === 'cert' && <CertTab candidates={candidates} />}{tab === 'docs' && <DocsTab />}{tab === 'rec' && <RecTab />}{tab === 'inv' && <InventoryTab inventory={inventory} />}</div>;
+    <div className="rfp-tabs" role="tablist" aria-label="제안서 도구">{tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
+    {tab === 'text' && <TextTab />}{tab === 'fill' && <FillTab candidates={candidates} previous={previous} remember={remember} />}{tab === 'rec' && <RecTab />}{tab === 'docs' && <DocsTab />}</div>;
 }

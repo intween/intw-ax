@@ -187,6 +187,7 @@ function Records({ kind, session }) {
   const [result, setResult] = useState(null);
   const [editor, setEditor] = useState(null);
   const [showAll, setShowAll] = useState(false);
+  const [filters, setFilters] = useState(() => ({ q: typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('q') || '', year: '', department: '', status: '' }));
   const { fields, label } = models[kind];
   const url = `/api/portal/${kind}`;
   const primary = fields[0].key;
@@ -196,10 +197,12 @@ function Records({ kind, session }) {
     : ['title', 'evidence_status', 'department', 'year', 'issuer', 'contract_period'];
   const visibleFields = showAll ? fields : fields.filter(({ key }) => common.includes(key));
 
-  const refresh = useCallback(async (page) => {
-    setResult({ ...await api(`${url}?page=${page}`), page });
-  }, [url]);
-  useEffect(() => { run('목록 불러오는 중', () => refresh(0)); }, [run, refresh]);
+  const refresh = useCallback(async (page, active = filters) => {
+    const params = new URLSearchParams({ page, ...Object.fromEntries(Object.entries(active).filter(([, value]) => value)) });
+    setResult({ ...await api(`${url}?${params}`), page });
+  }, [url, filters]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { run('목록 불러오는 중', () => refresh(0)); }, [run, url]); // eslint-disable-line react-hooks/exhaustive-deps
+  const search = (event) => { event.preventDefault(); run('검색 중', () => refresh(0)); };
 
   function changeState(row, field, value) {
     run('상태 저장 중', async () => {
@@ -228,6 +231,14 @@ function Records({ kind, session }) {
       </div>
     </div>
     <Feedback {...status} />
+    <form className="ax-filters" onSubmit={search} role="search">
+      <label>{kind === 'people' ? '이름 검색' : '사업명·발주처 검색'}<input type="search" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} /></label>
+      {kind === 'performance' && <label>연도<input inputMode="numeric" maxLength={4} style={{ width: 80 }} value={filters.year} onChange={(e) => setFilters({ ...filters, year: e.target.value.replace(/\D/g, '') })} /></label>}
+      {kind === 'people' && <><label>부서<input value={filters.department} onChange={(e) => setFilters({ ...filters, department: e.target.value })} /></label>
+        <label>재직상태<select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}><option value="">전체</option><option>재직</option><option>퇴사</option></select></label></>}
+      <button disabled={Boolean(busy)}>검색</button>
+      <button type="button" disabled={Boolean(busy)} onClick={() => { const empty = { q: '', year: '', department: '', status: '' }; setFilters(empty); run('목록 불러오는 중', () => refresh(0, empty)); }}>초기화</button>
+    </form>
     {session.manage && <ImportPanel kind={kind} fields={fields} setStatus={status} refresh={refresh} />}
     {editor && <RosterForm key={editor.record?.[primary] ?? 'new'} kind={kind} fields={fields} record={editor.record}
       session={session} busy={Boolean(busy)} save={save} cancel={() => setEditor(null)} />}
@@ -319,18 +330,55 @@ function Access({ session }) {
   </section>;
 }
 
+// [주소 또는 화면 id, 이름, 설명, 권한, 묶음]
 const workspaceActions = [
-  ['people', '통합명부', '상근·비상근과 재직 상태를 관리하고 엑셀로 업데이트합니다.'],
-  ['performance', '수행실적', '수행실적과 증빙 발급 상태를 관리합니다.'],
-  ['/organization', '조직도', '부서별 재직 인력을 펼쳐 보고 이름이나 직위로 검색합니다.'],
-  ['/rfp?tool=fill', '제안서 서식 자동작성', 'HWPX 서식에 인력과 실적을 반영합니다.'],
-  ['/rfp?tool=text', 'RFP 본문·개정 비교', '요청서 본문을 읽고 개정 전후를 비교합니다.'],
-  ['/rfp?tool=rec', '실적·참여인력 추천', '과업에 맞는 실적과 참여인력으로 조직도 초안을 만듭니다.'],
-  ['/rfp?tool=docs', '서류 유효기간', '제출 서류의 만료일을 확인합니다.', 'manage'],
-  ['/certificates', '증명서 발급', '명부에서 재직·경력증명서를 HWPX/PDF로 발급하고 메일로 보냅니다.', 'manage'],
-  ['profile', '내 프로필', '내 이름과 부서를 관리합니다.'],
-  ['access', '설정 · 계정 및 권한', '접근 요청을 확인하고 권한을 관리합니다.', 'owner'],
+  ['/bids', '입찰공고', '나라장터 공고를 보고 참가자격·필요 서식·실적과 인력 선택까지 이어서 진행합니다.', null, '제안·입찰'],
+  ['/rfp?tool=fill', '제안서 서식 자동작성', 'HWP·HWPX 서식에 인력과 실적을 반영합니다.', null, '제안·입찰'],
+  ['/rfp?tool=rec', '실적·인력 추천', '과업에 맞는 실적과 참여인력으로 조직도 초안을 만듭니다.', null, '제안·입찰'],
+  ['/proposal', '제안서 구성', '요건에서 슬라이드 구성을 만들고 PPT 초안을 내려받습니다.', null, '제안·입찰'],
+  ['/documents', '입찰서류', '행정서류 유효기간을 확인하고 만료 전에 알아봅니다.', null, '제안·입찰'],
+  ['/rfp?tool=text', '제안요청서 읽기·개정 비교', '요청서 본문을 읽고 개정 전후를 비교합니다.', null, '제안·입찰'],
+  ['people', '통합명부', '상근·비상근과 재직 상태를 관리하고 엑셀로 업데이트합니다.', null, '인력·실적'],
+  ['/organization', '조직도', '부서별 재직 인력을 펼쳐 보고 검색합니다.', null, '인력·실적'],
+  ['performance', '수행실적', '실적을 검색하고 증빙 발급 상태를 관리합니다.', null, '인력·실적'],
+  ['/certificates', '증명서 발급', '명부에서 재직·경력증명서를 HWPX·PDF로 발급하고 메일로 보냅니다.', 'manage', '증명서'],
+  ['/leave', '휴가·연차', '보상휴가 잔여와 소멸 임박, 연차 소진 기한을 확인합니다.', null, '경영지원'],
+  ['/expenses', '법인카드', '영수증을 찍어 용도를 기록합니다.', null, '경영지원'],
+  ['profile', '내 프로필', '내 이름과 부서를 관리합니다.', null, '설정'],
+  ['access', '계정 및 권한', '접근 요청을 확인하고 권한을 관리합니다.', 'owner', '설정'],
 ];
+
+const won = (n) => `${Math.round(Number(n || 0) / 1e6).toLocaleString()}백만원`;
+
+function Dashboard({ manage }) {
+  const [data, setData] = useState(null);
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState(null);
+  useEffect(() => { api('/api/work/dashboard').then(setData).catch(() => setData({ error: true })); }, []);
+  useEffect(() => {
+    if (q.trim().length < 2) { setFound(null); return undefined; }
+    const timer = setTimeout(() => api(`/api/work/search?q=${encodeURIComponent(q.trim())}`).then(setFound).catch(() => setFound({ groups: [] })), 250);
+    return () => clearTimeout(timer);
+  }, [q]);
+  const d = data && !data.error ? data : null;
+  return <>
+    <div className="portal-card ax-search">
+      <label>무엇을 찾으세요? <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="실적, 인력, 입찰공고, 입찰서류 검색 (2글자 이상)" style={{ width: '100%', display: 'block', marginTop: 6 }} /></label>
+      {found && (found.groups.length ? found.groups.map((g) => <div key={g.label}><h3 className="ax-section-title">{g.label}</h3>
+        <ul>{g.rows.map((r) => <li key={r.key}><Link href={r.href}>{r.title}</Link> <span className="muted">{r.sub}</span></li>)}</ul></div>)
+        : <p className="muted">검색 결과가 없습니다.</p>)}
+    </div>
+    {d && <div className="ax-stats" aria-label="현황 요약">
+      {manage && <div className="ax-stat"><small>재직 인력</small><strong>{d.people.active}명</strong><small>상근 {d.people.fulltime} · 비상근 {d.people.parttime}</small></div>}
+      <div className="ax-stat"><small>수행실적</small><strong>{d.performance.total}건</strong><small>{d.performance.amount > 0 ? `합계 ${won(d.performance.amount)} · ` : ''}발주처 {d.performance.clients}곳</small></div>
+      <div className={`ax-stat${d.bids.urgent ? ' warn' : ''}`}><small>진행 중 입찰공고</small><strong>{d.bids.open}건</strong><small>3일 내 마감 {d.bids.urgent}건</small></div>
+      <div className={`ax-stat${d.documents.expired + d.documents.imminent ? ' warn' : ''}`}><small>입찰서류</small><strong>{d.documents.expired + d.documents.imminent}건 확인</strong><small>만료 {d.documents.expired} · 임박 {d.documents.imminent}</small></div>
+      <div className="ax-stat"><small>이번 달 법인카드</small><strong>{d.expenses_month.count}건</strong><small>{Number(d.expenses_month.amount).toLocaleString()}원</small></div>
+    </div>}
+    {d?.urgent_bids.length > 0 && <div className="portal-card"><h2>마감이 가까운 입찰공고</h2><ul>{d.urgent_bids.map((b) =>
+      <li key={b.bid_no + b.bid_ord}><Link href={`/bids?no=${encodeURIComponent(b.bid_no)}&ord=${encodeURIComponent(b.bid_ord)}`}>{b.name}</Link> <span className="muted">{new Date(b.closes_at).toLocaleString('ko-KR')}</span></li>)}</ul></div>}
+  </>;
+}
 
 export default function Portal({ authError, initialSession, initialView }) {
   const [session, setSession] = useState(initialSession);
@@ -342,6 +390,7 @@ export default function Portal({ authError, initialSession, initialView }) {
   const owner = session?.role === 'owner';
   const tab = ['people', 'performance', 'profile', ...(owner ? ['access'] : [])].includes(section) ? section : 'home';
   const actions = workspaceActions.filter(([, , , access]) => !access || (access === 'manage' ? session?.manage : owner));
+  const groups = [...new Set(actions.map((action) => action[4]))];
 
   return <WorkspaceShell active={active ? tab : null} owner={owner} onSection={select}
     role={active ? roleLabels[session.role] : null} signout={session && session.role !== 'signed_out'}>
@@ -350,12 +399,14 @@ export default function Portal({ authError, initialSession, initialView }) {
     {active ? <>
       {tab === 'home' ? <>
         <section className="ax-hero"><h1>제안 업무 홈</h1><p>제안서 작성부터 인력·실적 관리, 증명서 발송까지.</p></section>
-        <div className="ax-grid">{actions.map(([id, label, description]) => {
-          const content = <><strong>{label}</strong><span>{description}</span><b aria-hidden="true">→</b></>;
-          return id.startsWith('/')
-            ? <Link className="ax-tile" href={id} key={id}>{content}</Link>
-            : <button className="ax-tile" key={id} onClick={() => select(id)}>{content}</button>;
-        })}</div>
+        <Dashboard manage={session.manage} />
+        {groups.map((group) => <section key={group}><h2 className="ax-section-title">{group}</h2>
+          <div className="ax-grid">{actions.filter((action) => action[4] === group).map(([id, label, description]) => {
+            const content = <><strong>{label}</strong><span>{description}</span><b aria-hidden="true">→</b></>;
+            return id.startsWith('/')
+              ? <Link className="ax-tile" href={id} key={id}>{content}</Link>
+              : <button className="ax-tile" key={id} onClick={() => select(id)}>{content}</button>;
+          })}</div></section>)}
       </> : <><BackLink />
         {['people', 'performance'].includes(tab) && <Records key={tab} kind={tab} session={session} />}
         {tab === 'profile' && <Profile />}
