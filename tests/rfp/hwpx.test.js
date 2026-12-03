@@ -79,7 +79,7 @@ test('coverage across tables succeeds when one overflows but another includes al
 test('mapped education, position and verified career read back exactly; no private values are placed in verification report',()=>{
  const bytes=archive([table([['성명','최종학력','직위','경력'],[null,null,null,null]])]);
  const result=fillHwpx(bytes,{staff:[staff[0]]});const values=analyzeHwpx(result.bytes).tables[0].rows[1].map(cell=>cell.text);
- assert.deepEqual(values,['합성 참여인력 A','학교: 합성 대학교 · 전공: 확인 필요 · 학위: 합성 학위','합성 직위','7년 (검증됨)']);assert.equal(result.report.verification.checkedCells,4);assert.deepEqual(result.report.verification.missingStaffIds,[]);assert.doesNotMatch(JSON.stringify(result.report.verification),/합성 대학교|합성 참여인력|7년/);
+ assert.deepEqual(values,['합성 참여인력 A','합성 대학교 (합성 학위)','합성 직위','7년 (검증됨)']);assert.equal(result.report.verification.checkedCells,4);assert.deepEqual(result.report.verification.missingStaffIds,[]);assert.doesNotMatch(JSON.stringify(result.report.verification),/합성 대학교|합성 참여인력|7년/);
 });
 test('serialized readback mismatch rejects a wrong expected value and missing cell before download',()=>{
  const bytes=fillHwpx(staffFixture(),{staff:[staff[0]]}).bytes;
@@ -96,12 +96,12 @@ test('combined education aliases cover school, major, degree and unknown compone
   assert.equal(analyzeHwpx(bytes).tables[0].columns[1],'education');
   const record={...staff[0],educationMajor:'합성 전공'};
   const filled=fillHwpx(bytes,{staff:[record]});
-  assert.equal(analyzeHwpx(filled.bytes).tables[0].rows[1][1].text,'학교: 합성 대학교 · 전공: 합성 전공 · 학위: 합성 학위');
+  assert.equal(analyzeHwpx(filled.bytes).tables[0].rows[1][1].text,'합성 대학교 합성 전공 (합성 학위)');
   assert.deepEqual(filled.report.verification.missingStaffIds,[]);
   assert.ok(!filled.report.verification.missingFields.some(item=>item.fields.some(field=>['educationSchool','educationMajor','educationDegree'].includes(field))));
  }
  const bytes=archive([table([['성명','학력사항'],[null,null]])]);
  const unknown=fillHwpx(bytes,{staff:[{id:'unknown-education',name:'합성 미확인 인력'}]});
- assert.equal(analyzeHwpx(unknown.bytes).tables[0].rows[1][1].text,'학교: 확인 필요 · 전공: 확인 필요 · 학위: 확인 필요');
+ assert.equal(analyzeHwpx(unknown.bytes).tables[0].rows[1][1].text,'확인 필요');
  assert.equal(unknown.report.verification.checkedCells,2);
 });

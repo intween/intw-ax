@@ -3,10 +3,11 @@ import { UserError } from './service.js';
 const specs = {
   staff: {
     table: 'p2_people', key: 'employee_id',
-    columns: 'employee_id,name,department,position,work_type,employment_status,hired_on,employment_period',
+    columns: 'employee_id,name,department,position,work_type,employment_status,hired_on,employment_period,education_school,education_major,education_degree',
     map: (row) => ({
       id: row.employee_id, name: row.name, department: row.department, position: row.position,
       employed: row.employment_status === '재직', workType: row.work_type, career: row.employment_period, careerVerified: false,
+      hiredOn: row.hired_on, educationSchool: row.education_school, educationMajor: row.education_major, educationDegree: row.education_degree,
     }),
   },
   performance: {

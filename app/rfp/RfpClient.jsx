@@ -160,6 +160,7 @@ function FillTab({ candidates, previous, remember }) {
   const fill = (preview, format = 'hwpx') => apply.run(async progress => {
     const form = prepareForm(withServerSize(template), {
       staffIds: JSON.stringify(staff), performanceIds: JSON.stringify(perf), format,
+      ...(apply.result?.plan ? { plan: JSON.stringify(apply.result.plan) } : {}),
       ...(preview ? { preview: '1' } : {}), ...(mapping.trim() ? { mappings: mapping } : {}),
     });
     const result = await call('fill', form, progress);
@@ -252,12 +253,25 @@ function FillTab({ candidates, previous, remember }) {
       {result && <div className={result.downloadBlocked ? 'rfp-err' : 'rfp-ok'}>
         <strong>{result.downloadBlocked ? '일부 자료가 미반영되어 다운로드를 보류했습니다.' : '산출물 재열기 검증 통과'}</strong>
         {result.saved && !result.downloadBlocked && <div>{result.saved} 파일을 내려받았습니다. <a href="/activity">활동 기록 보기</a></div>}
+        {result.plan && <TeamPlan plan={result.plan} people={candidates.data?.staff || []} orgCells={result.report.org || 0} />}
         <div>채운 셀 {result.report.filledCells} · 채운 행 {result.report.filledRows} · 검증 셀 {result.report.verification.checkedCells} · 초과 {result.report.overflow.length} · 미반영 {result.report.unfilled.length}</div>
         {result.downloadBlocked && <p>선택 건수를 줄이거나 분석 결과에서 표 종류와 빈 행을 확인해 주세요.</p>}
         <ul>{result.report.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
       </div>}
     </>}
   </section>;
+}
+
+/** 서식에 넣은 작성안(PM·부문·담당업무)을 사람 이름으로 보여 준다. */
+function TeamPlan({ plan, people, orgCells }) {
+  const name = id => people.find(p => p.id === id)?.name || '선택 인력';
+  return <details className="rfp-plan" open>
+    <summary>작성안 · {plan.source === 'ai' ? 'Claude AI가 제안요청서를 읽고 작성' : '규칙 기반(직위·부서 기준)'}{orgCells ? ` · 조직도 ${orgCells}칸` : ''}</summary>
+    <p>사업책임자(PM) <strong>{plan.leadId ? name(plan.leadId) : '미정'}</strong>{plan.divisions.length ? <> · 부문 {plan.divisions.map(d => `${d.name}(${name(d.leadId)})`).join(', ')}</> : null}</p>
+    <ul>{Object.entries(plan.members).map(([id, m]) => <li key={id}>{name(id)} · {m.assignment || '-'} · {m.role}{m.mainWork ? ` · 실적: ${m.mainWork}` : ''}</li>)}</ul>
+    {plan.notes?.map(note => <p key={note} className="muted">{note}</p>)}
+    <p className="muted">주요 수행실적은 그 사람 입사 후의 회사 실적에서 골랐고, 근무경력은 당사 재직기간입니다. 개인 참여 여부와 이전 직장 경력은 제출 전에 확인하세요.</p>
+  </details>;
 }
 
 function TextTab() {

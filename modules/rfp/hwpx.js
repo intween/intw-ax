@@ -11,12 +11,12 @@ import { inflateSync, strFromU8, strToU8, zipSync } from 'fflate';
 const HP = 'http://www.hancom.co.kr/hwpml/2011/paragraph';
 const SECTION_RE = /^Contents\/section\d+\.xml$/;
 export const HWPX_LIMITS = Object.freeze({ fileBytes: 10 * 1024 * 1024, expandedBytes: 40 * 1024 * 1024, entryBytes: 12 * 1024 * 1024, entries: 1024, tables: 500, cells: 30000, ratio: 200 });
-const STAFF_FIELDS = [['_index','연번'],['name','성명'],['department','부서'],['position','직위'],['employmentType','고용형태'],['education','학력 (학교·전공·학위)'],['educationSchool','최종학교'],['educationMajor','전공'],['educationDegree','학위'],['educationGraduationYear','졸업연도'],['careerYears','검증된 경력'],['employmentTenure','입사 후 근속'],['joinDate','입사일'],['role','담당업무']];
+const STAFF_FIELDS = [['_index','연번'],['assignment','구분(전담·참여)'],['company','업체명'],['name','성명'],['department','부서'],['position','직위'],['employmentType','고용형태'],['education','학력 (학교·전공·학위)'],['educationMajorDegree','전공(학위)'],['educationSchool','최종학교'],['educationMajor','전공'],['educationDegree','학위'],['educationGraduationYear','졸업연도'],['careerYears','검증된 경력'],['employmentTenure','입사 후 근속'],['joinDate','입사일'],['role','담당업무'],['mainWork','주요 수행실적']];
 const PERF_FIELDS = [['_index','연번'],['taskName','사업·과업명'],['client','발주처'],['amount','계약금액'],['period','수행기간'],['startDate','시작일'],['endDate','종료일'],['description','수행내용'],['year','수행연도'],['share','참여지분'],['field','분야'],['evidenceVerified','증빙 확인']];
 export const HWPX_FIELDS = Object.freeze({ staff: STAFF_FIELDS.map(([value,label])=>({value,label})), performance: PERF_FIELDS.map(([value,label])=>({value,label})) });
 const ALIASES = {
   staff: {
-    _index:['연번','번호','순번','no'], name:['성명','이름','참여자명','인력명','참여인력','담당자'], department:['소속','부서','소속부서','근무처'], position:['직위','직급','직책'], employmentType:['고용형태','근무형태','상근여부'], education:['최종학력','학력','학력사항'], educationSchool:['출신학교','학교','최종학교'], educationMajor:['전공','학과','전공분야'], educationDegree:['학위'], educationGraduationYear:['졸업연도','졸업년도'], careerYears:['경력','경력기간','총경력','실무경력','경력년수','경력연수'], employmentTenure:['근속기간','재직기간','근속연수'], joinDate:['입사일','입사년월일','입사일자'], role:['담당업무','역할','참여분야','담당분야','수행업무'],
+    _index:['연번','번호','순번','no'], assignment:['구분','전담여부','전담구분','참여구분'], company:['업체명','회사명','소속기관','소속회사','업체','기관명','참여업체'], name:['성명','이름','참여자명','인력명','참여인력'], department:['소속','부서','소속부서','근무처'], position:['직위','직급','직책'], employmentType:['고용형태','근무형태','상근여부'], education:['최종학력','학력','학력사항'], educationMajorDegree:['최종학력전공학위','전공학위','전공및학위','학위전공'], educationSchool:['출신학교','학교','최종학교'], educationMajor:['전공','학과','전공분야'], educationDegree:['학위'], educationGraduationYear:['졸업연도','졸업년도'], careerYears:['경력','경력기간','총경력','실무경력','경력년수','경력연수','근무경력','해당분야근무경력','경력사항'], employmentTenure:['근속기간','재직기간','근속연수'], joinDate:['입사일','입사년월일','입사일자'], role:['담당업무','역할','참여분야','담당분야','수행업무','업무','본사업참여임무','참여임무'], mainWork:['주요용역수행실적','주요수행실적','주요경력','참여실적','주요실적','주요참여실적','유사용역수행실적'],
   },
   performance: {
     _index:['연번','번호','순번','no'], taskName:['과업명','사업명','용역명','계약건명','실적명','사업내용','용역과업명'], client:['발주처','발주기관','수요기관','계약기관','발주자','주관기관'], amount:['계약금액','계약액','사업비','용역비','금액','수행금액'], period:['계약기간','수행기간','용역기간','사업기간','이행기간'], startDate:['착수일','시작일','계약일자','계약일'], endDate:['완료일','종료일','준공일'], description:['용역개요','사업개요','주요내용','과업개요','수행내용','비고'], year:['수행연도','사업연도','연도'], share:['지분율','참여지분','분담비율'], field:['분야','사업분야'], evidenceVerified:['증빙확인','증빙여부'],
@@ -104,7 +104,36 @@ const crcTable=Uint32Array.from({length:256},(_,i)=>{let n=i;for(let bit=0;bit<8
 function crc32(data){let crc=0xffffffff;for(const byte of data)crc=crcTable[(crc^byte)&255]^(crc>>>8);return (crc^0xffffffff)>>>0;}
 function topTables(document){return descendants(document,'tbl',true);}
 function gridFor(table){return children(table,'tr').map(tr=>children(tr,'tc'));}
-function matchField(text,kind){return isForbiddenHwpxLabel(text)?null:aliasMaps[kind][normalizeLabel(text)]||null;}
+const prefixAliases=Object.fromEntries(Object.entries(aliasMaps).map(([kind,map])=>[kind,Object.entries(map).filter(([label])=>label.length>=3).sort((a,b)=>b[0].length-a[0].length)]));
+function matchField(text,kind){
+  if(isForbiddenHwpxLabel(text))return null;
+  const label=normalizeLabel(text);if(!label)return null;
+  if(aliasMaps[kind][label])return aliasMaps[kind][label];
+  if(label.length>24)return null;
+  return prefixAliases[kind].find(([alias])=>label.startsWith(alias)&&label.length-alias.length<=8)?.[1]||null;
+}
+// 조직도 같은 '직위, 성명' 자리표시 칸. 제목 칸('성명')과 구분하려고 직위·성명이 함께 있는 문구만 본다.
+const PLACEHOLDER=/^(?:\(?(?:직위|직급|직책)[,·/]?(?:성명|이름)\)?|\(?(?:성명|이름)[,·/]?(?:직위|직급|직책)\)?|[○o◯]{3}|홍길동)$/;
+export const isPlaceholderText=value=>PLACEHOLDER.test(String(value??'').replace(/[\s]/g,'').toLowerCase());
+const GENERIC_UNIT=/^(?:[○o◯0]*)?(?:부문|분야|팀|파트|조직|부서|담당|본부)\d*$/;
+const LEAD_LABEL=/책임자|총괄|pm|사업관리|프로젝트관리/i;
+const CEO_LABEL=/대표/;
+function spanOf(cell){const span=children(cell,'cellSpan')[0];return {colSpan:Number(span?.getAttribute('colSpan')||1),rowSpan:Number(span?.getAttribute('rowSpan')||1)};}
+function addrOf(cell){const addr=children(cell,'cellAddr')[0];if(!addr)return null;return {col:Number(addr.getAttribute('colAddr')),row:Number(addr.getAttribute('rowAddr'))};}
+/** 자리표시 칸과 그 위 라벨 칸(부문·사업책임자 등)을 찾는다. 셀 주소가 없는 표는 건너뛴다. */
+function placeholderSlots(grid){
+  const cells=grid.flatMap((row,r)=>row.map((cell,c)=>({cell,r,c,addr:addrOf(cell),...spanOf(cell),text:textOf(cell)})));
+  if(cells.some(item=>!item.addr||!Number.isFinite(item.addr.col)||!Number.isFinite(item.addr.row)))return [];
+  const slots=[];
+  for(const item of cells){
+    if(!isPlaceholderText(item.text))continue;
+    const label=cells.filter(o=>o!==item&&o.addr.row+o.rowSpan===item.addr.row&&o.addr.col<=item.addr.col&&item.addr.col<o.addr.col+o.colSpan&&o.text&&!isPlaceholderText(o.text))[0]||null;
+    const labelText=normalizeLabel(label?.text||'');
+    const type=CEO_LABEL.test(labelText)?'ceo':LEAD_LABEL.test(labelText)?'lead':'unit';
+    slots.push({...item,label,type,genericLabel:!!label&&GENERIC_UNIT.test(labelText)});
+  }
+  return slots.sort((a,b)=>a.addr.row-b.addr.row||a.addr.col-b.addr.col);
+}
 function inferMapping(grid){
   let best=null;
   for(let row=0;row<Math.min(3,grid.length-1);row++){
@@ -143,9 +172,11 @@ function tableDetails(sectionName,index,table){
     ? Number(mapping.pairs.some(pair => ['name','taskName'].includes(pair.field)))
     : Object.values(mapping.columns).some(field => ['name','taskName'].includes(field))
       ? rows.slice(mapping.headerRow+1).filter(row => row.length === grid[mapping.headerRow].length &&
-        row.every(cell => isBlankCell(cell.text) && cell.colSpan === 1 && cell.rowSpan === 1)).length
+        Object.keys(mapping.columns).every(col => row[col] && isBlankCell(row[col].text) && row[col].colSpan === 1 && row[col].rowSpan === 1)).length
       : 0;
-  return {id,tableId:id,sectionName,index,rows,rowCount:rows.length,colCount:Math.max(0,...rows.map(row=>row.length)),...mapping,availableRows,warnings};
+  const placeholders = placeholderSlots(grid).length;
+  if (placeholders) warnings.push(`조직도 자리표시(직위, 성명) ${placeholders}칸을 작성안으로 채웁니다.`);
+  return {id,tableId:id,sectionName,index,rows,rowCount:rows.length,colCount:Math.max(0,...rows.map(row=>row.length)),...mapping,availableRows,placeholders,warnings};
 }
 export function analyzeHwpx(input,options={}){
   const archive=readHwpxArchive(input,options),tables=[],sections=[];let cells=0;
@@ -153,7 +184,10 @@ export function analyzeHwpx(input,options={}){
     nodes.forEach((table,index)=>{const details=tableDetails(sectionName,index,table);cells+=details.rows.reduce((sum,row)=>sum+row.length,0);if(tables.length>=HWPX_LIMITS.tables || cells>HWPX_LIMITS.cells)fail('문서 표 또는 셀 개수 제한을 초과했습니다.');tables.push(details);});}
   return {fileName:archive.fileName,sections,tables,warnings:['HWPX 표의 텍스트만 채웁니다. 쪽 나눔·글자 넘침은 한컴에서 최종 확인하세요.','병합 데이터 행은 자동으로 채우지 않습니다. 원본의 예시·기입 행은 보존합니다.']};
 }
+// 글을 바꾼 칸은 원본 빈 칸의 줄 배치 캐시(linesegarray)를 지워, 한컴·PDF 렌더러가 줄바꿈을 다시 계산하게 한다.
+function dropLineLayout(cell){for(const node of descendants(cell,'linesegarray',true))node.parentNode.removeChild(node);}
 function setCellText(cell,value){
+  dropLineLayout(cell);
   const texts=descendants(cell,'t',true);if(texts.length){texts[0].textContent=value;for(const text of texts.slice(1))text.textContent='';return true;}
   const run=descendants(cell,'run',true)[0],paragraph=descendants(cell,'p',true)[0],doc=cell.ownerDocument;
   const namespace=cell.namespaceURI||HP,prefix=cell.prefix||'hp';
@@ -167,15 +201,22 @@ function safeValue(record,field,kind,index){
   if(field==='_index')return String(index+1);
   if(field==='careerYears'){
     const years=record.careerYears;
-    if(record.careerVerified!==true || typeof record.careerSource!=='string' || !record.careerSource.trim() || years==='' || years==null || !Number.isFinite(Number(years)) || Number(years)<0 || Number(years)>80)return '확인 필요';
+    if(record.careerVerified!==true || typeof record.careerSource!=='string' || !record.careerSource.trim() || years==='' || years==null || !Number.isFinite(Number(years)) || Number(years)<0 || Number(years)>80){
+      // 검증된 총경력이 없으면 명부 입사일로 계산한 당사 재직기간을 '당사'로 밝혀 적는다.
+      return typeof record.tenureText==='string'&&record.tenureText.trim()?record.tenureText.trim():'확인 필요';
+    }
     return `${Number(years)}년 (검증됨)`;
   }
   if(field==='education'){
     const clean=value=>typeof value==='string'?value.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').trim():'';
     const school=clean(record.educationSchool||record.eduSchool),major=clean(record.educationMajor||record.eduMajor),degree=clean(record.educationDegree||record.eduDegree);
-    const text=`학교: ${school||'확인 필요'} · 전공: ${major||'확인 필요'} · 학위: ${degree||'확인 필요'}`;
+    const text=school?[school,major,degree&&`(${degree})`].filter(Boolean).join(' '):'확인 필요';
     if(text.length>1000)fail('학력 통합 필드 값은 1,000자 이하만 지원합니다.');
     return text;
+  }
+  if(field==='educationMajorDegree'){
+    const major=String(record.educationMajor||'').trim(),degree=String(record.educationDegree||'').trim(),school=String(record.educationSchool||'').trim();
+    return major?`${major}${degree?`(${degree})`:''}`:school||'확인 필요';
   }
   if(field==='evidenceVerified')return record.evidenceVerified===true?'증빙 확인':'확인 필요';
   let value=record[field];
@@ -253,7 +294,34 @@ function verifyWrittenCells(bytes,writes,recordsByKind,fileName) {
   };
 }
 
-export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],performance=[]}={}){
+/** 서식 조직도의 부문 칸 수(표마다 최댓값). 작성안이 부문 수를 맞추는 데 쓴다. */
+export function orgUnitSlots(input,options={}){
+  const archive=readHwpxArchive(input,options);let most=0;
+  for(const sectionName of archive.sections)for(const table of topTables(parseXml(archive.files.get(sectionName))))most=Math.max(most,placeholderSlots(gridFor(table)).filter(slot=>slot.type==='unit').length);
+  return most;
+}
+/** 조직도 자리표시 칸을 작성안(team)으로 채운다. 반환: 채운 칸 수. */
+function fillPlaceholders(grid,team,staff,put){
+  const slots=placeholderSlots(grid);if(!slots.length)return 0;
+  const byId=new Map(staff.map((item,i)=>[recordKey(item,i),item]));
+  const label=item=>[item.position||item.title,item.name].filter(Boolean).join(' ');
+  const ceo=byId.get(team.ceoId),lead=byId.get(team.leadId)||ceo;
+  const units=(team.divisions||[]).map(unit=>({...unit,leadRecord:byId.get(unit.leadId),members:(unit.memberIds||[]).filter(id=>byId.has(id))})).filter(unit=>unit.leadRecord);
+  let done=0,unitIndex=0;
+  for(const slot of slots){
+    if(slot.type==='ceo'||slot.type==='lead'){
+      const record=slot.type==='ceo'?ceo||lead:lead;
+      if(record&&put(slot.cell,label(record),slot.r,slot.c,record,'org'))done++;
+      continue;
+    }
+    const unit=units[unitIndex++];if(!unit)continue;
+    if(slot.genericLabel&&slot.label&&put(slot.label.cell,unit.name,slot.label.r,slot.label.c,null,'orgUnit'))done++;
+    const extra=Math.max(0,unit.members.filter(id=>id!==unit.leadId).length);
+    if(put(slot.cell,label(unit.leadRecord)+(extra?` 외 ${extra}명`:''),slot.r,slot.c,unit.leadRecord,'org'))done++;
+  }
+  return done;
+}
+export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],performance=[],team=null}={}){
   if(!Array.isArray(staff)||!Array.isArray(performance)||staff.some(item=>!item||typeof item!=='object'||Array.isArray(item))||performance.some(item=>!item||typeof item!=='object'||Array.isArray(item))||staff.length>500||performance.length>500)fail('선택 목록은 종류별 500건 이하여야 합니다.');
   for(const records of [staff,performance]){const ids=records.map(recordKey);if(new Set(ids).size!==ids.length)fail('선택 데이터 ID가 중복되었습니다.');}
   const archive=readHwpxArchive(input,{fileName}),analysis=analyzeHwpx(input,{fileName});
@@ -269,6 +337,13 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
     topTables(doc).forEach((table,index)=>{
       const id=`${sectionName}#${index}`,details=analysis.tables.find(item=>item.id===id),mapping=profiles.get(id)||{kind:'unknown',mode:'repeat',headerRow:details.headerRow};
       const grid=gridFor(table);
+      if(details.placeholders&&staff.length&&team){
+        const done=fillPlaceholders(grid,team,staff,(cell,value,row,column,record,field)=>{if(!setCellText(cell,value))return false;writes.push({sectionName,tableIndex:index,row,column,field,value,kind:'staff',recordId:record?recordKey(record,staff.indexOf(record)):'org'});report.filledCells++;sectionChanged=true;return true;});
+        report.org=(report.org||0)+done;
+        const leftover=placeholderSlots(gridFor(table)).length;
+        if(leftover)report.warnings.push(`조직도에 아직 '직위, 성명' 칸 ${leftover}개가 남았습니다. 인원을 더 고르거나 한컴에서 지워 주세요.`);
+        if(mapping.kind==='unknown')return;
+      }
       if(mapping.kind==='unknown'){report.unfilled.push({tableId:id,reason:'매핑 미지정'});return;}
       const {forbidden,leak}=validatePrivacy(grid,mapping);
       if(leak){report.unfilled.push({tableId:id,reason:'원본 표에 개인정보로 보이는 값이 있어 채우지 않음'});report.warnings.push('개인정보로 보이는 값(주민번호·전화·이메일 등)이 남아 있는 표는 건너뛰었습니다. 해당 값을 지운 서식을 쓰면 채울 수 있습니다.');return;}
@@ -288,18 +363,27 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       }
       const columns=Object.entries(mapping.columns||{}).filter(([col])=>!forbidden.has(Number(col)));
       if(!columns.length){report.unfilled.push({tableId:id,reason:'채울 열 매핑 없음'});return;}
-      let used=0;
-      for(let row=mapping.headerRow+1;row<grid.length&&used<records.length;row++){
+      // 행에 '대표자'·'책임자(PM)' 같은 표시가 있으면 그 사람을 넣고, 나머지 행은 아직 넣지 않은 사람 순서로 채운다.
+      const mappedCols=new Set(columns.map(([column])=>Number(column)));
+      const roleOf=cells=>{const label=normalizeLabel(cells.filter((_,i)=>!mappedCols.has(i)).map(textOf).join(' '));return CEO_LABEL.test(label)?'ceo':LEAD_LABEL.test(label)?'lead':null;};
+      const byRole={ceo:records.find(item=>recordKey(item,records.indexOf(item))===team?.ceoId)||null,lead:records.find(item=>recordKey(item,records.indexOf(item))===team?.leadId)||null};
+      const placed=new Set();let cursor=0;
+      const nextRecord=()=>{while(cursor<records.length&&placed.has(records[cursor]))cursor++;return records[cursor]||null;};
+      for(let row=mapping.headerRow+1;row<grid.length&&placed.size<records.length;row++){
         const cells=grid[row];
-        if(!cells.every(cell=>isBlankCell(textOf(cell))))continue;
+        if(!columns.every(([column])=>!cells[Number(column)]||isBlankCell(textOf(cells[Number(column)]))))continue;
         // A physical cell array is not a logical merged-cell grid; never guess alignment.
-        if(cells.length!==grid[mapping.headerRow].length||cells.some(cell=>Number(children(cell,'cellSpan')[0]?.getAttribute('colSpan')||1)>1||Number(children(cell,'cellSpan')[0]?.getAttribute('rowSpan')||1)>1)){
+        if(cells.length!==grid[mapping.headerRow].length||columns.some(([column])=>cells[Number(column)]&&(spanOf(cells[Number(column)]).colSpan>1||spanOf(cells[Number(column)]).rowSpan>1))){
           report.unfilled.push({tableId:id,row,reason:'병합·열 수 불일치 데이터 행은 수동 확인 필요'});continue;
         }
-        let wrote=false;for(const [column,field] of columns){if(cells[Number(column)])wrote=write(cells[Number(column)],field,records[used],used,row,Number(column))||wrote;}
-        if(wrote){used++;report.filledRows++;report[mapping.kind]++;}
+        const role=mapping.kind==='staff'?roleOf(cells):null;
+        const item=role&&byRole[role]?byRole[role]:nextRecord();
+        if(!item)break;
+        const recordIndex=records.indexOf(item);
+        let wrote=false;for(const [column,field] of columns){if(cells[Number(column)])wrote=write(cells[Number(column)],field,item,recordIndex,row,Number(column))||wrote;}
+        if(wrote){if(!placed.has(item)){placed.add(item);report[mapping.kind]++;}report.filledRows++;}
       }
-      if(used<records.length)report.overflow.push({tableId:id,kind:mapping.kind,filled:used,total:records.length});
+      if(placed.size<records.length)report.overflow.push({tableId:id,kind:mapping.kind,filled:placed.size,total:records.length});
     });
     if(sectionChanged){archive.files.set(sectionName,strToU8(new XMLSerializer().serializeToString(doc)));changed=true;}
   }

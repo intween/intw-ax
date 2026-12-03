@@ -1,11 +1,13 @@
 /** API 라우트가 호출하는 액션 모음. 요청 파싱·검증·응답 형태를 한곳에 둔다(테스트 가능). */
-import { analyzeHwpx, fillHwpx } from './hwpx.js';
+import { analyzeHwpx, fillHwpx, orgUnitSlots } from './hwpx.js';
 import { extractSubmissionRequirements } from './requirements.js';
 import { extractText } from './text.js';
 import { compareTexts } from './compare.js';
 import { comparisonPdf } from './comparePdf.js';
 import { recommendForRfp, recommendPeople } from './recommend.js';
 import { buildRuleBasedOrg } from './ai.js';
+import { applyTeamPlan, ruleTeamPlan, sanitizeTeamPlan } from './team-plan.js';
+import { aiPlanEnabled, aiTeamPlan } from './ai-plan.js';
 import { buildPerson, renderCertificate } from './certificate.js';
 import { evaluateDocuments } from './documents.js';
 
@@ -26,7 +28,7 @@ function json(form, key, fallback) {
 const b64 = bytes => Buffer.from(bytes).toString('base64');
 
 export const actions = {
-  async status() { return { ai: { enabled: false }, limits: { uploadBytes: MAX_UPLOAD }, formats: { fill: ['hwpx'], text: ['hwp', 'hwpx', 'pdf'] } }; },
+  async status() { return { ai: { enabled: aiPlanEnabled() }, limits: { uploadBytes: MAX_UPLOAD }, formats: { fill: ['hwpx'], text: ['hwp', 'hwpx', 'pdf'] } }; },
   async analyze(form) {
     const { name, bytes } = await fileBytes(form, 'file');
     const analysis = analyzeHwpx(bytes, { fileName: name });
@@ -36,11 +38,25 @@ export const actions = {
   },
   async fill(form, { staff, performance }) {
     const { name, bytes } = await fileBytes(form, 'file');
-    const out = fillHwpx(bytes, { fileName: name, mappings: json(form, 'mappings', undefined), staff, performance });
+    // 작성안: 검증 단계에서 만든 것을 다시 받으면 그대로 쓰고(같은 결과), 없으면 규칙 → Claude 순으로 만든다.
+    let plan = sanitizeTeamPlan(json(form, 'plan', null), staff);
+    if (!plan) {
+      const unitSlots = orgUnitSlots(bytes, { fileName: name });
+      plan = ruleTeamPlan(staff, performance, { unitSlots });
+      if (staff.length && aiPlanEnabled() && form.get('ai') !== '0') {
+        try {
+          const { text } = await extractText(name, bytes);
+          plan = await aiTeamPlan({ rfpText: text, staff, performance, base: plan, unitSlots });
+        } catch {
+          plan.notes = [...plan.notes, 'AI 작성안을 만들지 못해 규칙 기반 작성안을 썼습니다.'];
+        }
+      }
+    }
+    const out = fillHwpx(bytes, { fileName: name, mappings: json(form, 'mappings', undefined), staff: applyTeamPlan(staff, plan), performance, team: plan });
     const { verification, ...rest } = out.report;
     const summary = { ...rest, verification: { matchedStaffIds: verification.matchedStaffIds, matchedPerformanceIds: verification.matchedPerformanceIds, missingStaffIds: verification.missingStaffIds, missingPerformanceIds: verification.missingPerformanceIds, checkedCells: verification.checkedCells, missingFields: verification.missingFields } };
     const blocked = verification.missingStaffIds.length + verification.missingPerformanceIds.length > 0;
-    return { fileName: out.fileName, report: summary, downloadBlocked: blocked, dataBase64: blocked || form.get('preview') === '1' ? null : b64(out.bytes) };
+    return { fileName: out.fileName, report: summary, plan, downloadBlocked: blocked, dataBase64: blocked || form.get('preview') === '1' ? null : b64(out.bytes) };
   },
   async text(form) {
     const { name, bytes } = await fileBytes(form, 'file');
