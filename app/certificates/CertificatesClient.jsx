@@ -29,7 +29,7 @@ export default function CertificatesClient({ owner, mailEnabled, initialTab }) {
   const loadTemplates = useCallback(async () => {
     try { const d = await callJson('/api/certificates/settings'); setTemplates(Object.fromEntries(d.kinds.map(k => [k.kind, k.present && Object.keys(k.mapping).length > 0]))); } catch { setTemplates({}); }
   }, []);
-  useEffect(() => { if (owner) loadTemplates(); }, [owner, loadTemplates]);
+  useEffect(() => { if (owner && tab === 'issue') loadTemplates(); }, [owner, tab, loadTemplates]);
   return <>
     <nav className="cert-tabs" aria-label="증명서 메뉴">
       {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} aria-current={tab === id ? 'page' : undefined} onClick={() => select(id)}>{label}</button>)}

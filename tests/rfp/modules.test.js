@@ -87,7 +87,7 @@ test('text: HWPX 본문 추출, PDF 왕복, 손상 HWP·확장자 위장 거부'
   const report = { before: '기존.pdf', after: '개정.pdf', change: 40, added: 2, removed: 1, newLines: ['제출 기한은 6월 1일이다', '신규 요구사항 문장'], oldLines: ['제출 기한은 5월 1일이다'] };
   const pdf = await comparisonPdf(report);
   assert.equal(strFromU8(pdf.subarray(0, 5)), '%PDF-');
-  const text = await pdfToText(pdf); assert.match(text, /제안요청서 개정 비교/); assert.match(text, /변경률 40%/);
+  const text = await pdfToText(pdf); assert.match(text, /제안요청서 개정 비교/); assert.match(text, /변경률 40%/); assert.match(text, /INTWEEN Atlas/);
   assert.match(text, /6월 1일/);
   assert.equal((await extractText('a.pdf', pdf)).kind, 'pdf');
   await assert.rejects(extractText('a.hwp', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0, 0, 0])), /유효한 HWP 5/);

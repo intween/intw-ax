@@ -5,6 +5,7 @@ import { allRoles, portalSession } from '../../lib/session';
 import CertificatesClient from './CertificatesClient';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: '증명서 발급 · INTWEEN Atlas', robots: { index: false, follow: false } };
 
 export default async function CertificatesPage({ searchParams }) {
   const [{ tab }, { role }] = await Promise.all([searchParams, portalSession({ readOnly: true })]);

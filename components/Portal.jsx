@@ -398,7 +398,7 @@ export default function Portal({ authError, initialSession, initialView }) {
     {authError && <p className="portal-error" role="alert">{authError}</p>}
     {active ? <>
       {tab === 'home' ? <>
-        <section className="ax-hero"><h1>제안 업무 홈</h1><p>제안서 작성부터 인력·실적 관리, 증명서 발송까지.</p></section>
+        <section className="ax-hero"><h1>오늘의 기획실</h1><p>인력·실적·제안·입찰·증명서·경영지원 업무를 한곳에서 처리합니다.</p></section>
         <Dashboard manage={session.manage} />
         {groups.map((group) => <section key={group}><h2 className="ax-section-title">{group}</h2>
           <div className="ax-grid">{actions.filter((action) => action[4] === group).map(([id, label, description]) => {

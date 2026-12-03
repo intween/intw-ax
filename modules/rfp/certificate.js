@@ -7,6 +7,7 @@ import { strFromU8, strToU8, zipSync } from 'fflate';
 import { readHwpxArchive } from './hwpx.js';
 import { CERTIFICATE_MARKERS } from './certificate-markers.js';
 
+const BLANK_PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC'), c => c.charCodeAt(0));
 const SECTION = 'Contents/section0.xml', PRVTEXT = 'Preview/PrvText.txt';
 export const CERT_FIELDS = ['name', 'rrn', 'address', 'dept', 'title', 'period', 'sentence', 'issued', 'watermark', 'purpose', 'duty'];
 export const CERT_KINDS = Object.freeze({ employment: '재직증명서', career: '경력증명서' });
@@ -116,6 +117,8 @@ export function renderCertificate(templateBytes, sample, person, { spaceName = t
   const leftovers = [...strFromU8(archive.files.get(SECTION)).matchAll(/<hp:t>([^<]*)<\/hp:t>/g)].map(m => unesc(m[1])).filter(t => !Object.hasOwn(map, t) && RRN_LEFTOVER.test(t));
   if (leftovers.length) warnings.push('양식에 연결하지 않은 주민등록번호 형태의 문구가 남아 있습니다. 설정에서 해당 문구를 연결하세요.');
   archive.files.set(SECTION, strToU8(res.xml));
+  // 양식의 미리보기 썸네일에는 샘플 인물(이름·주민번호·주소)이 그대로 찍혀 있으므로 빈 이미지로 바꾼다. 한글은 저장할 때 다시 만든다.
+  for (const n of archive.files.keys()) if (/^Preview\/.+\.(png|jpe?g|bmp|gif)$/i.test(n)) archive.files.set(n, BLANK_PNG);
   if (archive.files.has(PRVTEXT)) { let t = strFromU8(archive.files.get(PRVTEXT)); for (const [a, b] of Object.entries(map)) t = t.split(a).join(b); archive.files.set(PRVTEXT, strToU8(t)); }
   const z = {}; for (const n of ['mimetype', ...[...archive.files.keys()].filter(n => n !== 'mimetype')]) z[n] = [archive.files.get(n), { level: n === 'mimetype' ? 0 : 6 }];
   const bytes = zipSync(z);

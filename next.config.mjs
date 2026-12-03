@@ -8,6 +8,8 @@ const nextConfig = {
       './node_modules/cfb/package.json',
       './node_modules/adler-32/**/*',
       './node_modules/crc-32/**/*',
+      './node_modules/@fontsource/noto-sans-kr/400.css',
+      './node_modules/@fontsource/noto-sans-kr/files/noto-sans-kr-*-400-normal.woff',
     ],
   },
 };

@@ -8,7 +8,7 @@ export const INVENTORY = [
   { id: 'text', name: 'RFP 본문 추출 HWPX/PDF', source: 'BidBrief.gs · FormFill.gs', status: 'done', where: 'modules/rfp/text.js · /api/rfp/text', note: 'PDF는 텍스트 PDF만(스캔본 OCR 미지원).' },
   { id: 'hwp', name: 'HWP 5 본문 추출', source: 'HwpConversion.html', status: 'done', where: 'modules/rfp/hwp.js · /api/rfp/text', note: '본문 스트림의 텍스트를 추출. 암호·DRM·배포용 파일 제외. 일반 HWP 5.0~5.1은 브라우저에서 HWPX로 변환해 자동 채우기에 사용. 변환 문서는 한컴에서 원본과 레이아웃 대조 필요.' },
   { id: 'compare', name: '제안요청서 개정 비교', source: 'RfpReview.gs', status: 'done', where: 'modules/rfp/compare.js · /api/rfp/compare', note: '줄 단위 비교. 서식·배치 변경은 포함하지 않음.' },
-  { id: 'compare-pdf', name: '버전 비교 PDF 내려받기', source: 'RfpReview.gs', status: 'done', where: 'modules/rfp/comparePdf.js · /api/rfp/compare-pdf', note: 'pdf-lib + Noto Sans KR(@fontsource, OFL). 한글 글리프 범위는 번들 서브셋에 한정.' },
+  { id: 'compare-pdf', name: '버전 비교 PDF 내려받기', source: 'RfpReview.gs', status: 'done', where: 'modules/rfp/comparePdf.js · /api/rfp/compare-pdf', note: 'pdf-lib + Noto Sans KR(@fontsource, OFL). 문서에 쓰인 글자의 조각(한글·라틴·숫자)만 골라 임베드.' },
   { id: 'recommend', name: '수행실적·참여인력 추천', source: 'Recommend.gs', status: 'done', where: 'modules/rfp/recommend.js · /api/rfp/recommend', note: '제목 유사도(Dice)+분야/발주처/최근성, 경력 요건 판정. 승인된 DB 접근 범위에서 조회.' },
   { id: 'org', name: 'AI 조직도 추천', source: 'RfpReview.gs(recommendRfpTeam)', status: 'partial', where: 'modules/rfp/ai.js · /api/rfp/org', note: '규칙 기반 초안은 동작. 외부 AI 호출은 포털에서 비활성화.' },
   { id: 'ppt', name: '제안서 PPT 채우기·구성', source: 'PptFill.gs · PptCompose.gs', status: 'blocked', where: '-', note: 'Google Slides/Drive 템플릿 의존 + AI 호출. PPTX 템플릿·AI 공급자 결정 필요. 미이식.' },

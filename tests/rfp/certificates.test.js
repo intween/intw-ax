@@ -22,7 +22,7 @@ const structured = () => archive([table([
   [{ text: SAMPLE.sentence, colSpan: 4 }],
   [{ text: SAMPLE.issued, colSpan: 4 }],
   [{ text: SAMPLE.watermark, colSpan: 4 }],
-])], { 'Preview/PrvText.txt': new TextEncoder().encode(`${SAMPLE.name} ${SAMPLE.rrn} ${SAMPLE.watermark}`) });
+])], { 'Preview/PrvText.txt': new TextEncoder().encode(`${SAMPLE.name} ${SAMPLE.rrn} ${SAMPLE.watermark}`), 'Preview/PrvImage.png': new TextEncoder().encode(`샘플 썸네일 ${SAMPLE.name}`) });
 const now = new Date('2026-12-03T00:00:00Z');
 const person = buildPerson({ name: '합성 하나', dept: '합성기획', title: '매니저', address: '합성시 합성로 3', joinDate: '2024-03-04', birthDate: '1995-05-06', gender: '여', purpose: '합성 제출용' }, now);
 
@@ -39,6 +39,7 @@ test('구조화된 양식: 지정한 문구만 바뀌고 라벨·워터마크·�
   for (const label of ['성 명', '주민등록번호', '재직기간', '재 직 증 명 서']) assert.ok(xml.includes(`<hp:t>${label}</hp:t>`), `라벨 유지: ${label}`);
   assert.equal(xml.includes('가상'), false, '샘플 값이 남지 않는다');
   const prv = strFromU8(files.get('Preview/PrvText.txt')); assert.ok(prv.includes('합 성 하 나')); assert.equal(prv.includes('가상'), false);
+  const img = files.get('Preview/PrvImage.png'); assert.deepEqual([...img.slice(0, 4)], [0x89, 0x50, 0x4e, 0x47], '샘플 썸네일은 빈 PNG로 바뀐다'); assert.equal(strFromU8(img).includes('썸네일'), false);
   assert.equal(out.fileName, '재직증명서_합성하나_20261203.hwpx'); assert.deepEqual(out.warnings, []);
 });
 

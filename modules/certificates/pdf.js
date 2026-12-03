@@ -9,12 +9,18 @@ import { CERT_KINDS, spaceOut } from '../rfp/certificate.js';
 
 const clean = v => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ');
 function wrap(set, text, size, width) {
+  // 띄어쓰기 단위로 줄을 나눠 "다." 같은 글자만 다음 줄로 떨어지지 않게 한다. 한 단어가 한 줄보다 길면 글자 단위로 자른다.
   const lines = [];
   for (const para of clean(text).split(/\s*\n\s*/)) {
     let line = '';
-    for (const ch of para) {
-      const w = set.width(line + ch, size);
-      if (w > width && line) { lines.push(line); line = ch.trim() ? ch : ''; } else line += ch;
+    for (const word of para.split(/\s+/).filter(Boolean)) {
+      const next = line ? `${line} ${word}` : word;
+      if (set.width(next, size) <= width) { line = next; continue; }
+      if (line) lines.push(line);
+      line = '';
+      for (const ch of word) {
+        if (line && set.width(line + ch, size) > width) { lines.push(line); line = ch; } else line += ch;
+      }
     }
     lines.push(line);
   }
