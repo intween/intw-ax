@@ -43,7 +43,7 @@ test('p2_charts aggregates only numeric amounts and honours the year range', asy
   await db.exec(`create schema p2_private; create role authenticated; create role anon;
     create table public.p2_performance (record_key text, title text, client text, year text, amount text, category text);
     create table public.p2_people (employee_id text, department text, position text, work_type text, employment_status text);`);
-  const sql = await readFile(new URL('../../supabase/migrations/20261203090000_p2_charts.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../../supabase/migrations/20261203033940_p2_charts.sql', import.meta.url), 'utf8');
   await db.exec(sql);
   await db.exec(`insert into public.p2_performance values
     ('1','t','테스트기관A','2024','1,000,000','용역'), ('2','t','테스트기관A','2025','2 000 000','용역'),
