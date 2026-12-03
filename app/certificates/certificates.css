@@ -45,3 +45,9 @@
 .cert-mail-to details { margin-top:8px; }
 .cert-mail-to details summary { cursor:pointer; color:var(--muted); }
 .cert-mail-review li { margin:6px 0; }
+.cert-mail-body { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:14px 0; }
+.cert-mail-body .cert-mail-pick { display:flex; gap:6px; flex-wrap:wrap; margin:4px 0 12px; }
+.cert-mail-body .cert-mail-pick button { border:1px solid var(--line); background:#fff; border-radius:999px; padding:5px 12px; cursor:pointer; }
+.cert-mail-body .cert-mail-pick button[aria-pressed="true"] { border-color:var(--accent); background:var(--accent); color:#fff; font-weight:700; }
+.cert-mail-body textarea { width:100%; display:block; margin-top:5px; font:inherit; line-height:1.55; }
+.cert-mail-body label { margin-bottom:10px; }

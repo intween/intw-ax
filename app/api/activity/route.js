@@ -1,5 +1,6 @@
 import { activeRoles, denied, portalSession, reply } from '../../../lib/session';
 import { activityQuery, ACTIVITY_PAGE } from '../../../lib/activity.mjs';
+import { readDisplay } from '../../../lib/display-settings.mjs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,6 +12,7 @@ export async function GET(request) {
   const params = Object.fromEntries(new URL(request.url).searchParams);
   const owner = role === 'owner';
   if (params.scope === 'all' && !owner) return reply({ error: '전체 활동은 Owner만 볼 수 있습니다.' }, 403);
+  if (!owner && !(await readDisplay(db)).activity) return reply({ error: '활동 기록이 숨김으로 설정되어 있습니다.' }, 403);
   const q = activityQuery(params, { email, owner });
   let query = db.from('p2_activity_log').select('id,created_at,user_email,action,label,file_name,format,detail')
     .order('id', { ascending: false }).limit(ACTIVITY_PAGE);

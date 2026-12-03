@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { useDisplay } from '../lib/use-display';
 
 export function useWorkspaceSection(key, fallback, initial = fallback) {
   const read = () => new URLSearchParams(window.location.search).get(key) || fallback;
@@ -58,7 +59,9 @@ function NavMenu({ owner, active, onSection }) {
     document.addEventListener('pointerdown', close);
     return () => document.removeEventListener('pointerdown', close);
   }, []);
-  const visible = navGroups.map(group => ({ ...group, items: group.items.filter(([, , , restricted]) => !restricted || owner) }))
+  // Owner가 ‘활동 기록’을 숨기면 메뉴에서도 뺀다(표시 설정).
+  const hidden = useDisplay().activity ? [] : ['activity'];
+  const visible = navGroups.map(group => ({ ...group, items: group.items.filter(([id, , , restricted]) => (!restricted || owner) && !hidden.includes(id)) }))
     .filter(group => group.items.length);
   const link = ([id, url, label]) => <Link key={id} href={url} aria-current={active === id ? 'page' : undefined}
     onNavigate={onSection && inPageViews.includes(id) ? event => { event.preventDefault(); onSection(id); setOpen(null); } : () => setOpen(null)}>{label}</Link>;

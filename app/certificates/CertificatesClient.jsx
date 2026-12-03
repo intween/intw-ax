@@ -20,7 +20,7 @@ function History() {
   </section>;
 }
 
-export default function CertificatesClient({ owner, mailEnabled, initialTab }) {
+export default function CertificatesClient({ owner, showHistory = true, mailEnabled, initialTab }) {
   const tabs = [['issue', '발급'], ...(owner ? [['mail', '메일 발송'], ['templates', '양식 관리']] : [])];
   const [current, select] = useWorkspaceSection('tab', 'issue', initialTab);
   const tab = tabs.some(([id]) => id === current) ? current : 'issue';
@@ -34,7 +34,7 @@ export default function CertificatesClient({ owner, mailEnabled, initialTab }) {
     <nav className="cert-tabs" aria-label="증명서 메뉴">
       {tabs.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} aria-current={tab === id ? 'page' : undefined} onClick={() => select(id)}>{label}</button>)}
     </nav>
-    {tab === 'issue' && <><IssueTab roster={roster} owner={owner} templates={templates} />{owner && <History />}</>}
+    {tab === 'issue' && <><IssueTab roster={roster} owner={owner} templates={templates} />{owner && showHistory && <History />}</>}
     {tab === 'mail' && owner && <MailComposer mailEnabled={mailEnabled} roster={roster} />}
     {tab === 'templates' && owner && <TemplateSettings onTemplates={setTemplates} />}
   </>;

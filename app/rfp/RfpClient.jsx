@@ -4,6 +4,7 @@ import { useWorkspaceSection } from '../../components/WorkspaceShell';
 import { convertLegacyHwp } from '../../modules/rfp/browser-convert';
 import { hwpxToPdf } from '../../modules/rfp/browser-pdf';
 import { suggestedSelection } from '../../modules/rfp/form-suggestions';
+import { useDisplay } from '../../lib/use-display';
 
 /** 실제 진행률: 업로드 바이트(XHR upload.onprogress) → 서버 처리(응답 대기) → 완료. */
 function call(action, body, onState, { blob = false } = {}) {
@@ -117,7 +118,7 @@ function FileDrop({ formats, label, file, disabled, select }) {
 }
 
 function FillTab({ candidates, previous, remember }) {
-  const setup = useTask(), apply = useTask(), suggest = useTask();
+  const setup = useTask(), apply = useTask(), suggest = useTask(), display = useDisplay();
   const [source, setSource] = useState(null), [template, setTemplate] = useState(null);
   const [analysis, setAnalysis] = useState(null), [title, setTitle] = useState('');
   const [staff, setStaff] = useState([]), [perf, setPerf] = useState([]), [mapping, setMapping] = useState('');
@@ -246,13 +247,13 @@ function FillTab({ candidates, previous, remember }) {
         <button onClick={() => fill(true)} disabled={busy || !eligible}>채우기 검증</button>
         <button className="primary" onClick={() => fill(false, 'hwpx')} disabled={busy || !eligible}>HWPX로 내려받기</button>
         <button className="primary" onClick={() => fill(false, 'pdf')} disabled={busy || !eligible}>PDF로 내려받기</button>
-        <Help label="내려받기 형식"><p>HWPX는 한컴오피스에서 이어서 고칠 수 있는 파일입니다. PDF는 채운 문서를 이 브라우저에서 쪽마다 그려 만든 제출·공유용 파일로, 글자 선택은 되지 않습니다. 내려받은 기록은 설정 › 활동 기록에서 볼 수 있습니다.</p></Help>
+        <Help label="내려받기 형식"><p>HWPX는 한컴오피스에서 이어서 고칠 수 있는 파일입니다. PDF는 채운 문서를 이 브라우저에서 쪽마다 그려 만든 제출·공유용 파일로, 글자 선택은 되지 않습니다.{display.activity && ' 내려받은 기록은 설정 › 활동 기록에서 볼 수 있습니다.'}</p></Help>
         {!eligible && <span className="muted">추천을 적용하거나 인력·실적을 하나 이상 선택하세요.</span>}
       </div>
       <Status t={apply} />
       {result && <div className={result.downloadBlocked ? 'rfp-err' : 'rfp-ok'}>
         <strong>{result.downloadBlocked ? '일부 자료가 미반영되어 다운로드를 보류했습니다.' : '산출물 재열기 검증 통과'}</strong>
-        {result.saved && !result.downloadBlocked && <div>{result.saved} 파일을 내려받았습니다. <a href="/activity">활동 기록 보기</a></div>}
+        {result.saved && !result.downloadBlocked && <div>{result.saved} 파일을 내려받았습니다.{display.activity && <> <a href="/activity">활동 기록 보기</a></>}</div>}
         {result.plan && <TeamPlan plan={result.plan} people={candidates.data?.staff || []} orgCells={result.report.org || 0} />}
         <div>채운 셀 {result.report.filledCells} · 채운 행 {result.report.filledRows} · 검증 셀 {result.report.verification.checkedCells} · 초과 {result.report.overflow.length} · 미반영 {result.report.unfilled.length}</div>
         {result.downloadBlocked && <p>선택 건수를 줄이거나 분석 결과에서 표 종류와 빈 행을 확인해 주세요.</p>}

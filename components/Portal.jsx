@@ -5,6 +5,7 @@ import Link from 'next/link';
 import WorkspaceShell, { BackLink, useWorkspaceSection } from './WorkspaceShell';
 import { models } from '../lib/records.mjs';
 import { DataCheck, PeopleCharts, PerformanceCharts } from './ChartCards';
+import DisplaySettings from './DisplaySettings';
 
 const roleLabels = {
   owner: 'Owner',
@@ -415,7 +416,7 @@ export default function Portal({ authError, initialSession, initialView }) {
         {tab === 'people' && session.manage && <><PeopleCharts /><DataCheck kind="people" /></>}
         {['people', 'performance'].includes(tab) && <Records key={tab} kind={tab} session={session} />}
         {tab === 'profile' && <Profile />}
-        {tab === 'access' && owner && <Access session={session} />}
+        {tab === 'access' && owner && <><DisplaySettings /><Access session={session} /></>}
       </>}
     </> : session && <section className="portal-card portal-signin">
       <h1>{session.role === 'pending' ? '관리자 승인 대기' : session.role === 'unverified' ? '이메일 확인이 필요합니다' : 'INTWEEN Atlas'}</h1>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { certificateMessage, mailTypes, maxCertificateRows, maxCertificateBytes, replyTo, sender } from '../../lib/certificate-mail.mjs';
+import { certificateMessage, koreanDate, mailTemplates, mailTypes, maxBody, maxCertificateRows, maxCertificateBytes, maxSubject, replyTo, sender, templatesFor } from '../../lib/certificate-mail.mjs';
 import { Help, PeoplePicker, PersonFields, callJson, dbFields, requestCertificates, toPayloadPerson, usePrivate } from './shared';
 
 const kindIds = { '재직증명서': 'employment', '경력증명서': 'career' };
@@ -21,14 +21,15 @@ export default function MailComposer({ mailEnabled, roster }) {
   const [emails, setEmails] = useState({});
   const [keep, setKeep] = useState({});
   const [extra, setExtra] = useState([]);
-  const [note, setNote] = useState('');
+  const [templateId, setTemplateId] = useState(mailTemplates[0].id);
+  const [subject, setSubject] = useState(mailTemplates[0].subject);
+  const [body, setBody] = useState(mailTemplates[0].body);
   const [making, setMaking] = useState('');
   const [batch, setBatch] = useState(null);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState(null);
   const [saved, setSaved] = useState('');
   const [error, setError] = useState(null);
-  const message = certificateMessage(kind, note.trim());
 
   const people = roster?.people ?? [];
   const byId = new Map(people.map(p => [p.employee_id, p]));
@@ -41,10 +42,24 @@ export default function MailComposer({ mailEnabled, roster }) {
   const room = maxCertificateRows - extra.length;
   useEffect(() => () => batch?.rows.forEach(r => r.url && URL.revokeObjectURL(r.url)), [batch]);
 
+  /** 템플릿을 고르면 제목·본문을 채운다. 이미 고친 내용이 있으면 바꾸기 전에 묻는다. */
+  function applyTemplate(id, ask = true) {
+    const current = mailTemplates.find(t => t.id === templateId), next = mailTemplates.find(t => t.id === id);
+    const edited = current && (subject !== current.subject || body !== current.body);
+    if (ask && edited && id !== templateId && !window.confirm(`고친 내용 대신 ‘${next.label}’ 템플릿으로 바꿀까요?`)) return;
+    setTemplateId(id); setSubject(next.subject); setBody(next.body);
+  }
+  function changeKind(value) {
+    setKind(value); setSelected([]);
+    if (!templatesFor(value).some(t => t.id === templateId)) applyTemplate(mailTemplates[0].id, false);
+  }
+  const vars = (row, b) => ({ 이름: row?.name, 서류: b.kind, 용도: b.purpose, 발급일: koreanDate(b.issuedOn) });
+
   async function review(event) {
     event.preventDefault();
     setError(null);
     if (!chosen.length && !extra.length) { setError('보낼 사람을 고르거나 파일 첨부 수신자를 추가하세요.'); return; }
+    if (!subject.trim() || !body.trim() || /[\r\n]/.test(subject)) { setError('메일 제목과 본문을 확인하세요.'); return; }
     if (chosen.length > room) { setError(`수신자는 한 번에 최대 ${maxCertificateRows}명입니다.`); return; }
     const missing = chosen.filter(p => !mailPattern.test(emailOf(p).trim())).map(p => p.name);
     if (missing.length) { setError(`이메일 주소를 확인하세요: ${missing.join(', ')}`); return; }
@@ -67,15 +82,16 @@ export default function MailComposer({ mailEnabled, roster }) {
     rows.push(...extra.map(r => ({ ...r, email: r.email.trim(), url: URL.createObjectURL(r.file) })));
     if (rows.reduce((t, r) => t + r.file.size, 0) > maxCertificateBytes) { rows.forEach(r => URL.revokeObjectURL(r.url)); setError('첨부 합계는 최대 3MB입니다.'); return; }
     setResults(null); setSaved('');
-    setBatch({ id: crypto.randomUUID(), kind, note, rows, warnings });
+    setBatch({ id: crypto.randomUUID(), kind, subject: subject.trim(), body, purpose: purpose.trim(), issuedOn: issuedOn || roster.today, rows, warnings });
   }
 
   async function send() {
     if (!batch || !mailEnabled || busy) return;
     setBusy(true); setError(null);
     const form = new FormData();
-    for (const [field, value] of Object.entries({ kind: batch.kind, note: batch.note, batch: batch.id, confirmed: 'yes' })) form.set(field, value);
-    for (const row of batch.rows) { form.append('recipient', row.email); form.append('document', row.file); }
+    for (const [field, value] of Object.entries({ kind: batch.kind, subject: batch.subject, body: batch.body, purpose: batch.purpose,
+      issuedOn: koreanDate(batch.issuedOn), batch: batch.id, confirmed: 'yes' })) form.set(field, value);
+    for (const row of batch.rows) { form.append('recipient', row.email); form.append('name', row.name ?? ''); form.append('document', row.file); }
     try {
       const response = await fetch('/api/mail', { method: 'POST', body: form });
       const data = await response.json();
@@ -94,7 +110,7 @@ export default function MailComposer({ mailEnabled, roster }) {
   }
 
   function startOver() {
-    setBatch(null); setResults(null); setSaved(''); setSelected([]); setValues({}); setEmails({}); setKeep({}); setExtra([]); setNote('');
+    setBatch(null); setResults(null); setSaved(''); setSelected([]); setValues({}); setEmails({}); setKeep({}); setExtra([]);
   }
 
   const updateExtra = (key, patch) => setExtra(rows => rows.map(r => r.key === key ? { ...r, ...patch } : r));
@@ -109,7 +125,7 @@ export default function MailComposer({ mailEnabled, roster }) {
       {!roster?.people && <p className="muted">{roster?.error ?? '명부 조회 중'}</p>}
       {roster?.people && <>
         <div className="cert-grid">
-          <label>서류 <select value={kind} onChange={e => { setKind(e.target.value); setSelected([]); }}>
+          <label>서류 <select value={kind} onChange={e => changeKind(e.target.value)}>
             {mailTypes.map(type => <option key={type}>{type}</option>)}</select></label>
           <label>용도(제출처) <input value={purpose} maxLength={100} placeholder="예: 금융기관 제출용" onChange={e => setPurpose(e.target.value)} /></label>
           <label>발급일 <input type="date" value={issuedOn || roster.today} onChange={e => setIssuedOn(e.target.value)} /></label>
@@ -143,7 +159,13 @@ export default function MailComposer({ mailEnabled, roster }) {
         <button type="button" disabled={chosen.length + extra.length >= maxCertificateRows}
           onClick={() => setExtra(rows => [...rows, { key: crypto.randomUUID(), email: '', file: null }])}>파일 첨부 수신자 추가</button>
       </details>
-      <label>추가 안내 문구<textarea maxLength={1200} value={note} onChange={e => setNote(e.target.value)} /></label>
+      <fieldset className="cert-mail-body"><legend>메일 내용</legend>
+        <div className="cert-mail-pick" role="group" aria-label="메일 템플릿">{templatesFor(kind).map(t =>
+          <button key={t.id} type="button" aria-pressed={templateId === t.id} onClick={() => applyTemplate(t.id)}>{t.label}</button>)}</div>
+        <label>제목<input value={subject} maxLength={maxSubject} onChange={e => setSubject(e.target.value.replace(/[\r\n]/g, ' '))} /></label>
+        <label>본문<textarea rows={11} value={body} maxLength={maxBody} onChange={e => setBody(e.target.value)} /></label>
+        <p className="muted">{'{이름} {서류} {용도} {발급일}'}은 받는 사람마다 자동으로 바뀝니다. 템플릿을 고른 뒤 필요한 말을 더 적어 보내세요.</p>
+      </fieldset>
       {making && <div className="portal-progress" role="status"><progress aria-label={making} /><span>{making}</span></div>}
       <button className="primary" disabled={Boolean(making) || (!chosen.length && !extra.length)}>
         {chosen.length ? `${chosen.length}명 증명서 만들어 메일 검토` : '메일 검토'}</button>
@@ -156,7 +178,9 @@ export default function MailComposer({ mailEnabled, roster }) {
         {row.save && <small className="muted"> · 보낸 뒤 개인 이메일로 저장</small>}
       </li>)}</ul>
       {batch.warnings.length > 0 && <ul className="cert-warn" aria-label="확인할 내용">{batch.warnings.map(w => <li key={w}>{w}</li>)}</ul>}
-      <div className="ax-mail-summary"><strong>{message.subject}</strong><p>{message.text}</p></div>
+      {(() => { const first = batch.rows[0], sample = certificateMessage(batch, vars(first, batch)); return <>
+        <p className="muted">{first.name ?? first.email}님에게 가는 메일{batch.rows.length > 1 ? ' (다른 사람은 이름만 바뀝니다)' : ''}</p>
+        <div className="ax-mail-summary"><strong>{sample.subject}</strong><p>{sample.text}</p></div></>; })()}
       {busy && <div role="status"><progress aria-label="메일 접수 중" />메일 접수 중</div>}
       {results && <ul aria-label="수신자별 처리 결과">{results.map(result => <li key={result.email}>
         {result.email} · {result.accepted ? '발송 완료(발송 서비스 접수)' : '접수 미확인'}</li>)}</ul>}
