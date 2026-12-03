@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import WorkspaceShell, { BackLink, useWorkspaceSection } from './WorkspaceShell';
 import { models } from '../lib/records.mjs';
+import { PeopleCharts, PerformanceCharts } from './ChartCards';
 
 const roleLabels = {
   owner: 'Owner',
@@ -375,6 +376,8 @@ function Dashboard({ manage }) {
       <div className={`ax-stat${d.documents.expired + d.documents.imminent ? ' warn' : ''}`}><small>입찰서류</small><strong>{d.documents.expired + d.documents.imminent}건 확인</strong><small>만료 {d.documents.expired} · 임박 {d.documents.imminent}</small></div>
       <div className="ax-stat"><small>이번 달 법인카드</small><strong>{d.expenses_month.count}건</strong><small>{Number(d.expenses_month.amount).toLocaleString()}원</small></div>
     </div>}
+    <section aria-label="실적·인력 차트"><h2 className="ax-section-title">실적·인력 한눈에 보기</h2>
+      <PerformanceCharts />{manage && <PeopleCharts />}</section>
     {d?.urgent_bids.length > 0 && <div className="portal-card"><h2>마감이 가까운 입찰공고</h2><ul>{d.urgent_bids.map((b) =>
       <li key={b.bid_no + b.bid_ord}><Link href={`/bids?no=${encodeURIComponent(b.bid_no)}&ord=${encodeURIComponent(b.bid_ord)}`}>{b.name}</Link> <span className="muted">{new Date(b.closes_at).toLocaleString('ko-KR')}</span></li>)}</ul></div>}
   </>;
@@ -408,6 +411,8 @@ export default function Portal({ authError, initialSession, initialView }) {
               : <button className="ax-tile" key={id} onClick={() => select(id)}>{content}</button>;
           })}</div></section>)}
       </> : <><BackLink />
+        {tab === 'performance' && <PerformanceCharts filterable />}
+        {tab === 'people' && session.manage && <PeopleCharts />}
         {['people', 'performance'].includes(tab) && <Records key={tab} kind={tab} session={session} />}
         {tab === 'profile' && <Profile />}
         {tab === 'access' && owner && <Access session={session} />}

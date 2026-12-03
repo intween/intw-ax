@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+import { formatWon, formatWonShort, topWithOther, yearTakeaway, shareTakeaway, percent, describeSeries } from '../../lib/charts.mjs';
+
+test('formatWon uses 억/만원', () => {
+  assert.equal(formatWon(0), '0원');
+  assert.equal(formatWon('abc'), '0원');
+  assert.equal(formatWon(5000), '5,000원');
+  assert.equal(formatWon(34000000), '3,400만원');
+  assert.equal(formatWon(100000000), '1억원');
+  assert.equal(formatWon(1250000000), '12억 5,000만원');
+  assert.equal(formatWonShort(125000000), '1.3억');
+  assert.equal(formatWonShort(34000000), '3,400만');
+});
+
+test('topWithOther folds the tail into 기타 and keeps totals', () => {
+  const rows = ['a', 'b', 'c', 'd', 'e'].map((label, i) => ({ label, count: 5 - i, amount: 10 }));
+  const out = topWithOther(rows, 3);
+  assert.deepEqual(out.map((r) => [r.label, r.count, r.amount]), [['a', 5, 10], ['b', 4, 10], ['기타', 6, 30]]);
+  assert.equal(topWithOther(rows, 6).length, 5);
+  assert.deepEqual(topWithOther(null), []);
+  assert.deepEqual(topWithOther([{ label: 'x', count: 0 }]), []);
+  const merged = topWithOther([{ label: '기타', count: 9 }, { label: 'a', count: 2 }, { label: 'b', count: 1 }], 2);
+  assert.deepEqual(merged.map((r) => [r.label, r.count]), [['기타', 12]]);
+});
+
+test('takeaways read naturally', () => {
+  assert.equal(yearTakeaway([]), '');
+  assert.equal(yearTakeaway([{ year: '2025', count: 42 }, { year: '2024', count: 34 }]), '2025년 실적 42건, 전년 대비 +8건');
+  assert.equal(yearTakeaway([{ year: '2024', count: 9 }, { year: '2025', count: 4 }]), '2025년 실적 4건, 전년 대비 -5건');
+  assert.equal(yearTakeaway([{ year: '2022', count: 3 }, { year: '2025', count: 4 }]), '2025년 실적 4건');
+  assert.equal(shareTakeaway([{ label: '용역', count: 3 }, { label: '물품', count: 1 }], '건', '전체 실적'), '전체 실적 중 용역 75% (3건)');
+  assert.equal(percent(1, 0), 0);
+  assert.equal(describeSeries('제목', []), '제목: 데이터 없음');
+  assert.equal(describeSeries('제목', [{ label: 'a', count: 2 }]), '제목: a 2건');
+});
+
+test('p2_charts aggregates only numeric amounts and honours the year range', async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`create schema p2_private; create role authenticated; create role anon;
+    create table public.p2_performance (record_key text, title text, client text, year text, amount text, category text);
+    create table public.p2_people (employee_id text, department text, position text, work_type text, employment_status text);`);
+  const sql = await readFile(new URL('../../supabase/migrations/20261203090000_p2_charts.sql', import.meta.url), 'utf8');
+  await db.exec(sql);
+  await db.exec(`insert into public.p2_performance values
+    ('1','t','테스트기관A','2024','1,000,000','용역'), ('2','t','테스트기관A','2025','2 000 000','용역'),
+    ('3','t','테스트기관B','2025','약 3억','물품'), ('4','t',null,'2025',null,null);
+    insert into public.p2_people values ('e1','기획실','팀장','상근','재직'),('e2','기획실','사원','비상근','재직'),('e3','','사원','상근','퇴사');`);
+  const all = (await db.query('select public.p2_charts() r')).rows[0].r;
+  assert.deepEqual(all.by_year, [{ year: '2024', count: 1, amount: 1000000 }, { year: '2025', count: 3, amount: 2000000 }]);
+  assert.equal(all.by_category.find((c) => c.label === '기타').count, 1);
+  assert.equal(all.top_clients[0].label, '테스트기관A');
+  assert.equal(all.top_clients.length, 2);
+  assert.deepEqual(all.people_by_department, [{ label: '기획실', count: 2 }]);
+  assert.equal(all.people_by_work_type.length, 2);
+  const ranged = (await db.query("select public.p2_charts('2025','2025') r")).rows[0].r;
+  assert.equal(ranged.by_year.length, 1);
+  assert.deepEqual(ranged.year_bounds, { min: '2024', max: '2025' });
+  const bad = (await db.query("select public.p2_charts('x','y') r")).rows[0].r;
+  assert.equal(bad.by_year.length, 2);
+});
