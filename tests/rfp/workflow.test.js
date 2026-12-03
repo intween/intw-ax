@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { convertHwpInNode } from '../../tools/rhwp-node.mjs';
+import { cleanHwpx } from '../../modules/rfp/hwpx-from-hwp.js';
 import { readFile } from 'node:fs/promises';
 import CFB from 'cfb';
 import { readHwpxArchive } from '../../modules/rfp/hwpx.js';
@@ -9,8 +11,7 @@ import { CERTIFICATE_MARKERS } from '../../modules/rfp/certificate-markers.js';
 import { suggestedSelection } from '../../modules/rfp/form-suggestions.js';
 import { extractText } from '../../modules/rfp/text.js';
 
-test('browser worker converts HWP 5 to HWPX accepted by the same form pipeline', async () => {
-  const worker = await readFile(new URL('../../public/rfp/hwp-converter.worker.js', import.meta.url), 'utf8');
+test('rhwp converts HWP 5 to HWPX accepted by the same form pipeline', async () => {
   const cfb = CFB.utils.cfb_new();
   const header = Buffer.alloc(256);
   header.write('HWP Document File');
@@ -26,19 +27,26 @@ test('browser worker converts HWP 5 to HWPX accepted by the same form pipeline',
     record(66, 0, Buffer.alloc(22)),
     record(67, 1, Buffer.from('합성 서식 본문\r', 'utf16le')),
   ]));
-  const bytes = new Uint8Array(CFB.write(cfb, { type: 'buffer' }));
-  const result = await new Promise(resolve => {
-    const context = vm.createContext({ TextDecoder, TextEncoder, Uint8Array, ArrayBuffer, DataView, setTimeout, clearTimeout });
-    context.self = context;
-    context.importScripts = function () {};
-    context.postMessage = resolve;
-    vm.runInContext(worker, context);
-    context.onmessage({ data: bytes.buffer });
-  });
-  assert.equal(result.error, undefined);
+  const result = convertHwpInNode(new Uint8Array(CFB.write(cfb, { type: 'buffer' })));
   assert.ok(readHwpxArchive(result.output).sections.length);
+  assert.ok(!result.names.some(name => /^Scripts\//.test(name)), '스크립트 항목은 지운다');
   const text = await extractText('합성.hwpx', result.output);
   assert.match(text.text, /합성 서식 본문/);
+  assert.throws(() => convertHwpInNode(new Uint8Array([1, 2, 3])), /HWP/);
+});
+
+test('cleanHwpx drops scripts and their manifest entries', () => {
+  const raw = zipSync({
+    mimetype: strToU8('application/hwp+zip'),
+    'Contents/content.hpf': strToU8('<opf:manifest><opf:item id="s" href="Contents/section0.xml" media-type="x"/><opf:item id="js" href="Scripts/headerScripts" media-type="y"/></opf:manifest>'),
+    'Contents/section0.xml': strToU8('<hs:sec/>'),
+    'Scripts/headerScripts': strToU8('x'),
+  });
+  const out = cleanHwpx(raw, { unzipSync, zipSync, strFromU8, strToU8 });
+  const files = unzipSync(out.output);
+  assert.deepEqual(Object.keys(files)[0], 'mimetype');
+  assert.equal(files['Scripts/headerScripts'], undefined);
+  assert.doesNotMatch(strFromU8(files['Contents/content.hpf']), /Scripts/);
 });
 
 test('default blank template fills all six fields and leaves no synthetic markers', async () => {

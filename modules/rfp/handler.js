@@ -1,5 +1,18 @@
 import { activeRoles, allRoles, privateHeaders } from '../../lib/session.js';
 import { actions, FORM_ACTIONS, UserError, MAX_UPLOAD } from './service.js';
+import { logActivity } from '../../lib/activity.mjs';
+
+/** 내려받기 결과만 기록한다(미리보기·검증·차단은 남기지 않음). */
+export function rfpActivity(action, input, result) {
+  if (action === 'compare-pdf') return { action: 'rfp.compare_pdf', label: '제안요청서 개정 비교 PDF', fileName: result.fileName, format: 'pdf', detail: { added: Number(input?.added) || 0, removed: Number(input?.removed) || 0 } };
+  if (action !== 'fill' || !result?.dataBase64) return null;
+  const pdf = input?.get?.('format') === 'pdf';
+  const count = key => { try { return JSON.parse(input.get(key) || '[]').length; } catch { return 0; } };
+  const staff = count('staffIds'), performance = count('performanceIds');
+  return { action: 'rfp.fill', label: `제안서 서식 채우기 · 인력 ${staff}명 · 실적 ${performance}건`,
+    fileName: pdf ? result.fileName.replace(/\.hwpx$/i, '.pdf') : result.fileName, format: pdf ? 'pdf' : 'hwpx',
+    detail: { staff, performance, cells: result.report?.filledCells ?? 0 } };
+}
 
 const reply = (body, status = 200) => Response.json(body, { status, headers: privateHeaders });
 const fail = (status, code, message) => reply({ error: { code, message } }, status);
@@ -26,6 +39,7 @@ export function createHandler(authenticate, records, checkOrigin) {
         performance: visible.performance.map(({ id, taskName, year }) => ({ id, taskName, year })),
       });
       const result = await actions[action](input, visible);
+      await logActivity(db, rfpActivity(action, input, result));
       if (action === 'compare-pdf') return new Response(result.bytes, {
         headers: { ...privateHeaders, 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(result.fileName)}` },
       });

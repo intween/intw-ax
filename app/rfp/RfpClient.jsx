@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspaceSection } from '../../components/WorkspaceShell';
 import { convertLegacyHwp } from '../../modules/rfp/browser-convert';
+import { hwpxToPdf } from '../../modules/rfp/browser-pdf';
 import { suggestedSelection } from '../../modules/rfp/form-suggestions';
 
 /** 실제 진행률: 업로드 바이트(XHR upload.onprogress) → 서버 처리(응답 대기) → 완료. */
@@ -155,13 +156,24 @@ function FillTab({ candidates, previous, remember }) {
     setNotice(`인력 ${selection.staff.length}명, 실적 ${selection.performance.length}건을 선택했습니다. 요건 충족 여부와 제출 건수를 검토해 주세요.`);
     return recommendation;
   });
-  const fill = preview => apply.run(async progress => {
+  // format: 'hwpx'는 채운 파일 그대로, 'pdf'는 채운 HWPX를 이 브라우저에서 쪽 이미지 PDF로 바꿔 내려받는다.
+  const fill = (preview, format = 'hwpx') => apply.run(async progress => {
     const form = prepareForm(withServerSize(template), {
-      staffIds: JSON.stringify(staff), performanceIds: JSON.stringify(perf),
+      staffIds: JSON.stringify(staff), performanceIds: JSON.stringify(perf), format,
       ...(preview ? { preview: '1' } : {}), ...(mapping.trim() ? { mappings: mapping } : {}),
     });
     const result = await call('fill', form, progress);
-    if (!preview && result.dataBase64) download(result.dataBase64, result.fileName, 'application/octet-stream');
+    if (!preview && result.dataBase64) {
+      if (format === 'pdf') {
+        const bytes = Uint8Array.from(atob(result.dataBase64), c => c.charCodeAt(0));
+        const pdf = await hwpxToPdf(bytes, progress);
+        progress(null);
+        download(new Blob([pdf.bytes], { type: 'application/pdf' }), result.fileName.replace(/\.hwpx$/i, '') + '.pdf');
+        return { ...result, saved: `PDF ${pdf.pages}쪽` };
+      }
+      download(result.dataBase64, result.fileName, 'application/hwp+zip');
+      return { ...result, saved: 'HWPX' };
+    }
     return result;
   });
 
@@ -231,12 +243,15 @@ function FillTab({ candidates, previous, remember }) {
       </details>
       <div className="rfp-row">
         <button onClick={() => fill(true)} disabled={busy || !eligible}>채우기 검증</button>
-        <button className="primary" onClick={() => fill(false)} disabled={busy || !eligible}>채워서 내려받기</button>
+        <button className="primary" onClick={() => fill(false, 'hwpx')} disabled={busy || !eligible}>HWPX로 내려받기</button>
+        <button className="primary" onClick={() => fill(false, 'pdf')} disabled={busy || !eligible}>PDF로 내려받기</button>
+        <Help label="내려받기 형식"><p>HWPX는 한컴오피스에서 이어서 고칠 수 있는 파일입니다. PDF는 채운 문서를 이 브라우저에서 쪽마다 그려 만든 제출·공유용 파일로, 글자 선택은 되지 않습니다. 내려받은 기록은 설정 › 활동 기록에서 볼 수 있습니다.</p></Help>
         {!eligible && <span className="muted">추천을 적용하거나 인력·실적을 하나 이상 선택하세요.</span>}
       </div>
       <Status t={apply} />
       {result && <div className={result.downloadBlocked ? 'rfp-err' : 'rfp-ok'}>
         <strong>{result.downloadBlocked ? '일부 자료가 미반영되어 다운로드를 보류했습니다.' : '산출물 재열기 검증 통과'}</strong>
+        {result.saved && !result.downloadBlocked && <div>{result.saved} 파일을 내려받았습니다. <a href="/activity">활동 기록 보기</a></div>}
         <div>채운 셀 {result.report.filledCells} · 채운 행 {result.report.filledRows} · 검증 셀 {result.report.verification.checkedCells} · 초과 {result.report.overflow.length} · 미반영 {result.report.unfilled.length}</div>
         {result.downloadBlocked && <p>선택 건수를 줄이거나 분석 결과에서 표 종류와 빈 행을 확인해 주세요.</p>}
         <ul>{result.report.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>

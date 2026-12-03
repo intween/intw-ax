@@ -20,3 +20,6 @@ supabase/.temp/
 *.hwp
 *.hwpx
 *.pdf
+
+# rhwp·fflate 브라우저 파일은 빌드 전에 node_modules에서 복사한다(tools/copy-rhwp.mjs).
+public/rfp/vendor/

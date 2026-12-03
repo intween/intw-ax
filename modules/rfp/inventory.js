@@ -6,7 +6,7 @@ export const INVENTORY = [
   { id: 'hwpx-fill', name: 'HWPX 미리보기·채우기·다운로드', source: 'FormFill.gs', status: 'done', where: 'modules/rfp/hwpx.js · /api/rfp/fill', note: '빈 칸만 채움, 산출물 재열기 검증, 누락 시 다운로드 차단. 한컴 렌더링은 미검증. 인력과 실적은 권한 범위에서 선택.' },
   { id: 'requirements', name: '제출 서식·필수 요건 추출', source: 'FormFill.gs(extractFormIndex_)', status: 'done', where: 'modules/rfp/requirements.js', note: '원문 위치(section·문단)를 붙임. 추론 없음.' },
   { id: 'text', name: 'RFP 본문 추출 HWPX/PDF', source: 'BidBrief.gs · FormFill.gs', status: 'done', where: 'modules/rfp/text.js · /api/rfp/text', note: 'PDF는 텍스트 PDF만(스캔본 OCR 미지원).' },
-  { id: 'hwp', name: 'HWP 5 본문 추출', source: 'HwpConversion.html', status: 'done', where: 'modules/rfp/hwp.js · /api/rfp/text', note: '본문 스트림의 텍스트를 추출. 암호·DRM·배포용 파일 제외. 일반 HWP 5.0~5.1은 브라우저에서 HWPX로 변환해 자동 채우기에 사용. 변환 문서는 한컴에서 원본과 레이아웃 대조 필요.' },
+  { id: 'hwp', name: 'HWP 5 본문 추출', source: 'HwpConversion.html', status: 'done', where: 'modules/rfp/hwp.js · /api/rfp/text', note: '본문 스트림의 텍스트를 추출. 암호·DRM·배포용 파일 제외. 일반 HWP 5.0~5.1은 브라우저에서 rhwp로 HWPX 변환(한컴에서 원본 배치로 열림 확인) 후 자동 채우기에 사용. 채운 결과는 HWPX 또는 PDF로 내려받음.' },
   { id: 'compare', name: '제안요청서 개정 비교', source: 'RfpReview.gs', status: 'done', where: 'modules/rfp/compare.js · /api/rfp/compare', note: '줄 단위 비교. 서식·배치 변경은 포함하지 않음.' },
   { id: 'compare-pdf', name: '버전 비교 PDF 내려받기', source: 'RfpReview.gs', status: 'done', where: 'modules/rfp/comparePdf.js · /api/rfp/compare-pdf', note: 'pdf-lib + Noto Sans KR(@fontsource, OFL). 문서에 쓰인 글자의 조각(한글·라틴·숫자)만 골라 임베드.' },
   { id: 'recommend', name: '수행실적·참여인력 추천', source: 'Recommend.gs', status: 'done', where: 'modules/rfp/recommend.js · /api/rfp/recommend', note: '제목 유사도(Dice)+분야/발주처/최근성, 경력 요건 판정. 승인된 DB 접근 범위에서 조회.' },

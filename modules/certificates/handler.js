@@ -1,5 +1,7 @@
 /** /api/certificates/[action] — 세션·권한·출처 검사 후 service.js 호출. authenticate/checkOrigin은 주입(테스트용). */
 import { allRoles, privateHeaders } from '../../lib/session.js';
+import { logActivity } from '../../lib/activity.mjs';
+import { CERT_KINDS } from '../rfp/certificate.js';
 import * as svc from './service.js';
 import { StoreError, KINDS, removeTemplate, removeSeal } from './store.js';
 
@@ -52,6 +54,10 @@ export function createCertificateHandler(authenticate, checkOrigin, { now = () =
         const priv = await svc.loadPrivate(db, input.people.map(p => p.id));
         const result = await svc.generate({ db, role, input, roster, priv, now: now() });
         const out = svc.pack(result);
+        // 활동 기록에도 성명 등 개인 값은 남기지 않는다(종류·인원·형식만).
+        await logActivity(db, { action: 'certificate.issue', label: `${CERT_KINDS[input.kind] ?? '증명서'} 발급 · ${result.count}명`,
+          fileName: out.fileName.endsWith('.zip') ? out.fileName : `${CERT_KINDS[input.kind] ?? '증명서'}.${out.fileName.split('.').pop()}`,
+          format: out.fileName.split('.').pop(), detail: { kind: input.kind, people: result.count, format: input.format } });
         // 이력에는 누가·무슨 증명서를·몇 명에게만 남긴다(성명·주민번호 등 개인 값 없음). 실패해도 발급은 막지 않는다.
         await db.from('p2_certificate_log').insert({ issued_by: email ?? 'unknown', kind: input.kind, format: input.format, people_count: result.count, purpose: input.purpose || null }).then(() => {}, () => {});
         return new Response(out.bytes, { headers: { ...privateHeaders, 'Content-Type': out.contentType,

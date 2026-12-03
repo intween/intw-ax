@@ -1,5 +1,5 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import vm from 'node:vm';
+import { writeFile } from 'node:fs/promises';
+import { convertHwpInNode } from './rhwp-node.mjs';
 import CFB from 'cfb';
 
 const cfb = CFB.utils.cfb_new();
@@ -20,17 +20,6 @@ const body = Buffer.concat(paragraphs.flatMap(text => [
 ]));
 CFB.utils.cfb_add(cfb, 'BodyText/Section0', body);
 const bytes = new Uint8Array(CFB.write(cfb, { type: 'buffer' }));
-const source = await readFile(new URL('../public/rfp/hwp-converter.worker.js', import.meta.url), 'utf8');
-const result = await new Promise((resolve, reject) => {
-  const context = vm.createContext({ TextDecoder, TextEncoder, Uint8Array, ArrayBuffer, DataView, setTimeout, clearTimeout, console });
-  context.self = context;
-  context.importScripts = function () {};
-  context.postMessage = resolve;
-  try {
-    vm.runInContext(source, context);
-    context.onmessage({ data: bytes.buffer });
-  } catch (error) { reject(error); }
-});
-if (result.error) throw new Error(result.error);
+const result = convertHwpInNode(bytes);
 if (!result.xml.some(xml => xml.includes('{{성명}}') && xml.includes('{{발급일}}'))) throw new Error('증명서 표식 검증 실패');
 await writeFile(new URL('../public/rfp/employment-template.hwpx', import.meta.url), result.output);

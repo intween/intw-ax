@@ -46,7 +46,7 @@ export const navGroups = [
     ['bids', '/bids', '입찰공고'], ['rfp', '/rfp', '제안서 도구'], ['proposal', '/proposal', '제안서 구성'], ['documents', '/documents', '입찰서류']] },
   { id: 'certificates', label: '증명서 발급', items: [['certificates', '/certificates', '증명서 발급', true]] },
   { id: 'support-group', label: '경영지원', items: [['leave', '/leave', '휴가·연차'], ['expenses', '/expenses', '법인카드']] },
-  { id: 'settings-group', label: '설정', items: [['profile', '/?view=profile', '내 프로필'], ['access', '/?view=access', '계정 및 권한', true]] },
+  { id: 'settings-group', label: '설정', items: [['profile', '/?view=profile', '내 프로필'], ['activity', '/activity', '활동 기록'], ['access', '/?view=access', '계정 및 권한', true]] },
 ];
 const inPageViews = ['home', 'people', 'performance', 'profile', 'access'];
 
