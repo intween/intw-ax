@@ -1,12 +1,12 @@
 /** Apps Script → Next.js 기능 인벤토리. status: done(이식·테스트) | partial | blocked(외부 결정/권한 필요) | out(범위 밖 담당) */
 export const INVENTORY = [
-  { id: 'cert', name: '재직증명서 발급', source: 'Certificate.gs', status: 'done', where: 'modules/rfp/certificate.js · /api/rfp/certificate', note: '양식 HWPX의 샘플 문구를 치환, 재열기 검증. 재직 인력의 명부 값 사용. 주민번호 및 주소는 운영 화면에서 입력하지 않음. Drive 저장·링크 공유는 이식하지 않음.' },
+  { id: 'cert', name: '재직증명서 발급', source: 'Certificate.gs', status: 'done', where: 'modules/rfp/certificate.js · /api/rfp/certificate', note: '기본 검토용 양식 자동 입력, 회사 자체 양식 표식/샘플 문구 지원, 재열기 검증. 재직 인력의 명부 값 사용. 주민번호 및 주소는 운영 화면에서 입력하지 않음. Drive 저장·링크 공유는 이식하지 않음.' },
   { id: 'docs', name: '입찰행정서류 유효기간', source: 'Documents.gs', status: 'partial', where: 'modules/rfp/documents.js · /api/rfp/documents', note: '만료일 기준 상태 재계산(만료/임박/정상). 시트 읽기·Drive 링크는 DB/Storage 연결(통합 담당) 후.' },
   { id: 'hwpx-analyze', name: 'HWPX 서식 구조 분석·표 분류', source: 'FormAnalyzer.gs', status: 'done', where: 'modules/rfp/hwpx.js · /api/rfp/analyze', note: '인력/실적/미확인 분류, 머리글·라벨형 판정, 개인정보 열 제외. ZIP/XML 안전 검사.' },
   { id: 'hwpx-fill', name: 'HWPX 미리보기·채우기·다운로드', source: 'FormFill.gs', status: 'done', where: 'modules/rfp/hwpx.js · /api/rfp/fill', note: '빈 칸만 채움, 산출물 재열기 검증, 누락 시 다운로드 차단. 한컴 렌더링은 미검증. 인력과 실적은 권한 범위에서 선택.' },
   { id: 'requirements', name: '제출 서식·필수 요건 추출', source: 'FormFill.gs(extractFormIndex_)', status: 'done', where: 'modules/rfp/requirements.js', note: '원문 위치(section·문단)를 붙임. 추론 없음.' },
   { id: 'text', name: 'RFP 본문 추출 HWPX/PDF', source: 'BidBrief.gs · FormFill.gs', status: 'done', where: 'modules/rfp/text.js · /api/rfp/text', note: 'PDF는 텍스트 PDF만(스캔본 OCR 미지원).' },
-  { id: 'hwp', name: 'HWP 5 본문 추출', source: 'HwpConversion.html', status: 'done', where: 'modules/rfp/hwp.js · /api/rfp/text', note: '본문 스트림의 텍스트를 추출. 암호·DRM·배포용 파일과 문서 변환은 미지원.' },
+  { id: 'hwp', name: 'HWP 5 본문 추출', source: 'HwpConversion.html', status: 'done', where: 'modules/rfp/hwp.js · /api/rfp/text', note: '본문 스트림의 텍스트를 추출. 암호·DRM·배포용 파일 제외. 일반 HWP 5.0~5.1은 브라우저에서 HWPX로 변환해 자동 채우기에 사용. 변환 문서는 한컴에서 원본과 레이아웃 대조 필요.' },
   { id: 'compare', name: '제안요청서 개정 비교', source: 'RfpReview.gs', status: 'done', where: 'modules/rfp/compare.js · /api/rfp/compare', note: '줄 단위 비교. 서식·배치 변경은 포함하지 않음.' },
   { id: 'compare-pdf', name: '버전 비교 PDF 내려받기', source: 'RfpReview.gs', status: 'done', where: 'modules/rfp/comparePdf.js · /api/rfp/compare-pdf', note: 'pdf-lib + Noto Sans KR(@fontsource, OFL). 한글 글리프 범위는 번들 서브셋에 한정.' },
   { id: 'recommend', name: '수행실적·참여인력 추천', source: 'Recommend.gs', status: 'done', where: 'modules/rfp/recommend.js · /api/rfp/recommend', note: '제목 유사도(Dice)+분야/발주처/최근성, 경력 요건 판정. 승인된 DB 접근 범위에서 조회.' },

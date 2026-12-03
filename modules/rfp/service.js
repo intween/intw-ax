@@ -29,7 +29,10 @@ export const actions = {
   async status() { return { ai: { enabled: false }, limits: { uploadBytes: MAX_UPLOAD }, formats: { fill: ['hwpx'], text: ['hwp', 'hwpx', 'pdf'] } }; },
   async analyze(form) {
     const { name, bytes } = await fileBytes(form, 'file');
-    return { analysis: analyzeHwpx(bytes, { fileName: name }), requirements: extractSubmissionRequirements(bytes, { fileName: name }) };
+    const analysis = analyzeHwpx(bytes, { fileName: name });
+    const requirements = extractSubmissionRequirements(bytes, { fileName: name });
+    const { text } = await extractText(name, bytes);
+    return { analysis, requirements, recommendationText: text.slice(0, 10000) };
   },
   async fill(form, { staff, performance }) {
     const { name, bytes } = await fileBytes(form, 'file');

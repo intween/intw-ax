@@ -5,6 +5,7 @@
  */
 import { strFromU8, strToU8, zipSync } from 'fflate';
 import { readHwpxArchive } from './hwpx.js';
+import { CERTIFICATE_MARKERS } from './certificate-markers.js';
 
 const SECTION = 'Contents/section0.xml', PRVTEXT = 'Preview/PrvText.txt';
 export const CERT_FIELDS = ['name', 'rrn', 'address', 'dept', 'title', 'period', 'sentence', 'issued', 'watermark'];
@@ -52,17 +53,24 @@ export function renderCertificate(templateBytes, sample, person, { spaceName = t
   const to = { name: spaceName ? spaceOut(person.name) : person.name, rrn: person.rrn, address: person.address, dept: person.dept, title: person.title, period: person.period,
     sentence: `상기인은 ${person.hireText} 당사에 입사하여 현재 재직중에 있음을 증명합니다.`, issued: person.issuedText, watermark: '' };
   const map = {};
-  for (const k of CERT_FIELDS) { const from = sample[k]; if (typeof from === 'string' && from.length) { if (from.length > 500) throw new Error('원본 문자열이 너무 깁니다.'); map[from] = to[k]; } }
+  for (const k of CERT_FIELDS) { const from = sample[k]; if (typeof from === 'string' && from.length) { if (from.length > 500) throw new Error('원본 문자열이 너무 깁니다.'); if (Object.hasOwn(map, from)) throw new Error('서로 다른 항목에는 서로 다른 원본 문구를 입력하세요.'); map[from] = to[k]; } }
   if (!Object.keys(map).length) throw new Error('치환할 원본 문자열을 하나 이상 입력하세요.');
   const archive = readHwpxArchive(templateBytes, { fileName });
   if (!archive.files.has(SECTION)) throw new Error(`양식에서 ${SECTION}을 찾지 못했습니다.`);
   const res = replaceRuns(strFromU8(archive.files.get(SECTION)), map);
   if (!res.hit) throw new Error('양식에서 입력한 원본 문자열을 찾지 못했습니다. 양식의 문구와 정확히 같아야 합니다.');
+  if (Object.values(CERTIFICATE_MARKERS).every(marker => Object.hasOwn(map, marker))
+      && Object.values(CERTIFICATE_MARKERS).some(marker => !res.keys.has(marker))) {
+    throw new Error('양식에서 일부 기본 표식을 찾지 못했습니다. 양식의 각 표식을 확인하세요.');
+  }
+  const warnings = res.keys.size < Object.keys(map).length
+    ? [...person.warn, '일부 샘플 문구를 찾지 못했습니다. 작성한 문서를 확인하세요.']
+    : person.warn;
   archive.files.set(SECTION, strToU8(res.xml));
   if (archive.files.has(PRVTEXT)) { let t = strFromU8(archive.files.get(PRVTEXT)); for (const [a, b] of Object.entries(map)) t = t.split(a).join(b); archive.files.set(PRVTEXT, strToU8(t)); }
   const z = {}; for (const n of ['mimetype', ...[...archive.files.keys()].filter(n => n !== 'mimetype')]) z[n] = [archive.files.get(n), { level: n === 'mimetype' ? 0 : 6 }];
   const bytes = zipSync(z);
   const missing = [...res.keys].map(a => map[a]).filter(b => b && !strFromU8(readHwpxArchive(bytes, { fileName }).files.get(SECTION)).includes(esc(b))).length;
   if (missing) throw new Error('산출물 재열기 검증 실패: 치환 값이 문서에 없습니다.');
-  return { bytes, fileName: `재직증명서_${person.name.replace(/[^0-9A-Za-z가-힣]/g, '')}_${person.issuedStamp}.hwpx`, replaced: res.hit, warnings: person.warn };
+  return { bytes, fileName: `재직증명서_${person.name.replace(/[^0-9A-Za-z가-힣]/g, '')}_${person.issuedStamp}.hwpx`, replaced: res.hit, warnings };
 }

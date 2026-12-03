@@ -137,7 +137,13 @@ function tableDetails(sectionName,index,table){
   if(rows.some(row=>row.some(cell=>cell.colSpan>1||cell.rowSpan>1)))warnings.push('병합 셀이 있습니다. 데이터 행의 열 수와 대응을 직접 확인하세요.');
   if(rows.some(row=>row.some(cell=>isForbiddenHwpxLabel(cell.text))))warnings.push('금지된 개인정보 필드는 자동 채우기 대상에서 제외됩니다.');
   if(mapping.kind==='unknown')warnings.push('자동 판정이 어려운 표입니다. 종류·머리글·열 매핑을 직접 지정하세요.');
-  return {id,tableId:id,sectionName,index,rows,rowCount:rows.length,colCount:Math.max(0,...rows.map(row=>row.length)),...mapping,warnings};
+  const availableRows = mapping.kind === 'unknown' ? 0 : mapping.mode === 'pairs'
+    ? Number(mapping.pairs.some(pair => ['name','taskName'].includes(pair.field)))
+    : Object.values(mapping.columns).some(field => ['name','taskName'].includes(field))
+      ? rows.slice(mapping.headerRow+1).filter(row => row.length === grid[mapping.headerRow].length &&
+        row.every(cell => isBlankCell(cell.text) && cell.colSpan === 1 && cell.rowSpan === 1)).length
+      : 0;
+  return {id,tableId:id,sectionName,index,rows,rowCount:rows.length,colCount:Math.max(0,...rows.map(row=>row.length)),...mapping,availableRows,warnings};
 }
 export function analyzeHwpx(input,options={}){
   const archive=readHwpxArchive(input,options),tables=[],sections=[];let cells=0;
