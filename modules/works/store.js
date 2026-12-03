@@ -1,7 +1,8 @@
 /**
  * 내 작업함(p2_works + 비공개 버킷 p2-works). 제안서 도구에서 열거나 만든 파일을 보관해 다른 탭에서 바로 이어 쓴다.
  * 파일 본문은 서버를 거치지 않는다: 서명된 URL로 브라우저가 바로 올리고 받는다(Vercel 요청 한도 회피).
- * 본인 것은 본인만, 전체는 Owner만 본다(RLS). 저장 경로는 <사용자 id>/<id>.<확장자>.
+ * 팀 전체 공유: 활성 구성원은 모두의 작업을 읽고 이어 쓴다. 저장은 본인 폴더에만, 지우기는 만든 사람과 Owner만(RLS).
+ * 저장 경로는 <사용자 id>/<id>.<확장자>. 만든 사람 이름은 저장할 때 DB가 남긴다(user_name).
  */
 export const BUCKET = 'p2-works';
 export const TABLE = 'p2_works';
@@ -21,28 +22,22 @@ export function cleanWorkName(name) {
 const cleanNote = note => (note ? String(note).replace(/[\u0000-\u001F]/g, ' ').trim().slice(0, 300) || null : null);
 const kinds = value => String(value || '').split(',').filter(k => Object.hasOwn(WORK_KINDS, k));
 
-function shape(row, me, names) {
+function shape(row, me) {
   return {
     id: row.id, kind: row.kind, name: row.name, note: row.note || '', size: Number(row.size) || 0, createdAt: row.created_at,
-    mine: row.user_id === me, by: names.get(row.user_email) || String(row.user_email || '').split('@')[0],
+    mine: row.user_id === me, by: row.user_name || String(row.user_email || '').split('@')[0],
   };
 }
 
-/** 목록(최근 순). scope 'all'은 Owner만 의미가 있다(RLS가 다른 사람 것을 막는다). 저장 경로는 내보내지 않는다. */
+/** 목록(최근 순). scope 'me'는 본인 것만, 'all'은 팀 전체. 저장 경로는 내보내지 않는다. */
 export async function listWorks(db, { userId, kind, scope = 'me', limit = 60 } = {}) {
-  let query = db.from(TABLE).select('id,kind,name,note,size,user_id,user_email,created_at').order('created_at', { ascending: false }).limit(Math.min(200, limit));
+  let query = db.from(TABLE).select('id,kind,name,note,size,user_id,user_email,user_name,created_at').order('created_at', { ascending: false }).limit(Math.min(200, limit));
   if (scope !== 'all') query = query.eq('user_id', userId);
   const wanted = kinds(kind);
   if (wanted.length) query = query.in('kind', wanted);
   const { data, error } = await query;
   if (error) throw new WorkError('작업함을 읽지 못했습니다.', 503);
-  const emails = [...new Set((data ?? []).map(r => r.user_email))];
-  const names = new Map();
-  if (emails.length) {
-    const people = await db.from('p2_people').select('name,email').in('email', emails).then(r => r, () => ({}));
-    for (const p of people?.data ?? []) if (p.email && p.name) names.set(String(p.email).toLowerCase(), p.name);
-  }
-  return (data ?? []).map(row => shape(row, userId, names));
+  return (data ?? []).map(row => shape(row, userId));
 }
 
 async function findWork(db, id) {
@@ -86,15 +81,17 @@ export async function commitWork(db, { userId, id, kind, name, size, note }) {
   if (folder.error || !folder.data?.some(f => f.name === file)) throw new WorkError('올린 파일을 찾지 못했습니다. 다시 저장해 주세요.', 409);
   const old = kind === 'rfp' ? await db.from(TABLE).select('id,path').eq('user_id', userId).eq('kind', kind).eq('name', clean) : { data: [] };
   const { data, error } = await db.from(TABLE).insert({ id, kind, name: clean, note: cleanNote(note), path, size: Number(size) || 0 })
-    .select('id,kind,name,note,size,user_id,user_email,created_at').single();
+    .select('id,kind,name,note,size,user_id,user_email,user_name,created_at').single();
   if (error) throw new WorkError('작업함 목록에 넣지 못했습니다.', 503);
   for (const row of old.data ?? []) { await db.from(TABLE).delete().eq('id', row.id); await db.storage.from(BUCKET).remove([row.path]); }
-  return shape(data, userId, new Map());
+  return shape(data, userId);
 }
 
-export async function removeWork(db, id) {
+/** 지우기: 만든 사람 또는 Owner만. */
+export async function removeWork(db, id, { userId, owner = false } = {}) {
   const entry = await findWork(db, id);
   if (!entry) return { removed: false };
+  if (!owner && entry.user_id !== userId) throw new WorkError('다른 사람이 만든 작업은 만든 사람이나 Owner만 지울 수 있습니다.', 403);
   const { error } = await db.from(TABLE).delete().eq('id', id);
   if (error) throw new WorkError('작업함에서 지우지 못했습니다.', 503);
   await db.storage.from(BUCKET).remove([entry.path]);

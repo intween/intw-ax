@@ -40,10 +40,10 @@ export async function loadWork(id) {
 }
 
 /** 작업함 목록. 저장·삭제가 일어나면 열린 모든 목록이 다시 읽는다. */
-export function useWorks(kinds, scope = 'me') {
-  const [state, setState] = useState({ items: null, canSeeAll: false, error: '' });
+export function useWorks(kinds, scope = 'all') {
+  const [state, setState] = useState({ items: null, canDeleteAll: false, error: '' });
   const load = useCallback(() => fetch(`/api/works?kind=${kinds}&scope=${scope}`, { cache: 'no-store' })
-    .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || '작업함을 읽지 못했습니다.'); setState({ items: d.items, canSeeAll: !!d.canSeeAll, error: '' }); })
+    .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || '작업함을 읽지 못했습니다.'); setState({ items: d.items, canDeleteAll: !!d.canDeleteAll, error: '' }); })
     .catch(e => setState(s => ({ ...s, items: s.items ?? [], error: e.message }))), [kinds, scope]);
   useEffect(() => { load(); window.addEventListener(CHANGED, load); return () => window.removeEventListener(CHANGED, load); }, [load]);
   return { ...state, reload: load };
@@ -57,7 +57,7 @@ export function useSaver() {
     try { const item = await saveWork(args); setState({ phase: 'saved', item }); return item; } catch (e) { setState({ phase: 'error', error: e.message }); return null; }
   };
   const view = !state ? null : state.phase === 'saving' ? <span className="muted" role="status">작업함에 저장 중…</span>
-    : state.phase === 'saved' ? <span className="rfp-saved" role="status">✓ 내 작업함에 저장됨 · {when(state.item.createdAt)}</span>
+    : state.phase === 'saved' ? <span className="rfp-saved" role="status">✓ 작업함(팀 공유)에 저장됨 · {when(state.item.createdAt)}</span>
       : <span className="rfp-err" role="alert">작업함 저장 실패: {state.error} (파일은 내려받았습니다)</span>;
   return { save, view, saved: state?.item || null };
 }
@@ -72,10 +72,10 @@ export function WorkBar({ kinds, disabled, onPick, limit = 5 }) {
     try { onPick(await loadWork(item.id), item); } catch (e) { setFailed(e.message); } finally { setBusy(''); }
   }
   return <div className="rfp-samples rfp-works">
-    <span className="muted">내 작업함</span>
+    <span className="muted">작업함</span>
     {items?.slice(0, limit).map(item => <span key={item.id} className="rfp-chip rfp-chip-work">
-      <button type="button" disabled={disabled || !!busy} onClick={() => pick(item)} title={`${WORK_LABEL[item.kind]} · ${item.name} · ${mb(item.size)} · ${when(item.createdAt)}${item.note ? ` · ${item.note}` : ''}`}>
-        {busy === item.id ? '불러오는 중…' : <><b>{WORK_LABEL[item.kind]}</b> {item.name} <small>{when(item.createdAt)}</small></>}
+      <button type="button" disabled={disabled || !!busy} onClick={() => pick(item)} title={`${WORK_LABEL[item.kind]} · ${item.name} · ${mb(item.size)} · ${when(item.createdAt)} · ${item.by}${item.note ? ` · ${item.note}` : ''}`}>
+        {busy === item.id ? '불러오는 중…' : <><b>{WORK_LABEL[item.kind]}</b> {item.name} <small>{when(item.createdAt)}{item.mine ? '' : ` · ${item.by}`}</small></>}
       </button>
     </span>)}
     {(error || failed) && <span className="rfp-err" role="alert">{failed || error}</span>}
@@ -89,10 +89,10 @@ const NEXT = {
   plan: [['plan', 'template', '세부계획안 다시 고쳐 쓰기']],
 };
 
-/** 내 작업함 탭: 만든 시각·만든 사람·메모와 함께 전부 보이고, 내려받기·이어서 작업·삭제를 한다. */
+/** 작업함 탭(팀 공유): 만든 시각·만든 사람·메모와 함께 보이고, 내려받기·이어서 작업·삭제(만든 사람·Owner)를 한다. */
 export function WorksTab({ onContinue }) {
-  const [scope, setScope] = useState('me'), [kind, setKind] = useState('');
-  const { items, canSeeAll, error, reload } = useWorks(kind || 'rfp,form,plan', scope);
+  const [scope, setScope] = useState('all'), [kind, setKind] = useState('');
+  const { items, canDeleteAll, error, reload } = useWorks(kind || 'rfp,form,plan', scope);
   const [busy, setBusy] = useState(''), [failed, setFailed] = useState('');
   async function act(item, fn) {
     setBusy(item.id); setFailed('');
@@ -105,15 +105,15 @@ export function WorksTab({ onContinue }) {
     act(item, async () => { await postJson({ op: 'remove', id: item.id }); reload(); window.dispatchEvent(new Event(CHANGED)); });
   };
   return <section className="rfp-card">
-    <div className="rfp-heading"><h2>내 작업함</h2><Help label="내 작업함">
-      <p>서식 채우기에서 연 제안요청서(HWPX 변환본), 채운 서식, 만든 세부계획안이 자동으로 여기 저장됩니다. 다시 올릴 필요 없이 ‘이어서’ 버튼이나 각 입력칸의 ‘내 작업함’ 칩으로 다음 작업에 바로 씁니다. 비공개 저장소에 있고 본인만 볼 수 있습니다{canSeeAll ? '(Owner는 팀 전체도 봅니다)' : ''}. 50MB까지.</p>
+    <div className="rfp-heading"><h2>작업함 · 팀 공유</h2><Help label="작업함">
+      <p>서식 채우기에서 연 제안요청서(HWPX 변환본), 채운 서식, 만든 세부계획안이 자동으로 여기 저장됩니다. 다시 올릴 필요 없이 ‘이어서’ 버튼이나 각 입력칸의 ‘작업함’ 칩으로 다음 작업에 바로 씁니다. 비공개 저장소에 있고 로그인한 팀 구성원 모두가 보고 이어 쓸 수 있습니다(채운 서식에는 인력 정보가 들어 있습니다). 지우기는 만든 사람{canDeleteAll ? '과 Owner' : ''}만 할 수 있습니다. 50MB까지.</p>
     </Help></div>
     <div className="rfp-row">
       <select aria-label="종류" value={kind} onChange={e => setKind(e.target.value)}>
         <option value="">전체 종류</option>{Object.entries(WORK_LABEL).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select>
-      {canSeeAll && <div className="rfp-row" role="radiogroup" aria-label="보는 범위">
-        {[['me', '내 것'], ['all', '팀 전체']].map(([id, label]) => <label key={id}><input type="radio" name="works-scope" checked={scope === id} onChange={() => setScope(id)} /> {label}</label>)}
+      {<div className="rfp-row" role="radiogroup" aria-label="보는 범위">
+        {[['all', '팀 전체'], ['me', '내 것']].map(([id, label]) => <label key={id}><input type="radio" name="works-scope" checked={scope === id} onChange={() => setScope(id)} /> {label}</label>)}
       </div>}
       <button type="button" onClick={reload}>새로고침</button>
     </div>
@@ -130,7 +130,7 @@ export function WorksTab({ onContinue }) {
         <td><div className="rfp-row rfp-tight">{NEXT[item.kind].map(next => <button key={next.join()} type="button" className="primary" disabled={!!busy} onClick={() => open(item, next)}>{busy === item.id ? '여는 중…' : `→ ${next[2]}`}</button>)}</div></td>
         <td><div className="rfp-row rfp-tight">
           <button type="button" disabled={!!busy} onClick={() => save(item)}>내려받기</button>
-          <button type="button" disabled={!!busy} onClick={() => remove(item)} aria-label={`${item.name} 삭제`}>삭제</button>
+          {(item.mine || canDeleteAll) && <button type="button" disabled={!!busy} onClick={() => remove(item)} aria-label={`${item.name} 삭제`}>삭제</button>}
         </div></td>
       </tr>)}</tbody>
     </table></div>}

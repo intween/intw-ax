@@ -21,7 +21,7 @@ function fakeDb({ email = "me@example.test", people = [] } = {}) {
     const rows = tables[name]; const filters = []; let op = "select", payload = null;
     const run = () => {
       const hit = rows.filter(r => filters.every(f => f(r)));
-      if (op === "insert") { const row = { user_id: ME, user_email: email, ...payload, created_at: new Date(Date.UTC(2026, 11, 3, 0, ++clock)).toISOString() }; rows.push(row); return [row]; }
+      if (op === "insert") { const row = { user_id: ME, user_email: email, user_name: "합성 사용자", ...payload, created_at: new Date(Date.UTC(2026, 11, 3, 0, ++clock)).toISOString() }; rows.push(row); return [row]; }
       if (op === "delete") { hit.forEach(r => rows.splice(rows.indexOf(r), 1)); return []; }
       return [...hit].reverse();
     };
@@ -47,12 +47,20 @@ async function store(db, kind, name, note) {
 }
 
 test("work store saves into the user's own folder and lists newest first with creator", async () => {
-  const db = fakeDb({ people: [{ name: "합성 사용자", email: "me@example.test" }] });
+  const db = fakeDb();
   const slot = await startWork(db, { userId: ME, kind: "plan", name: "세부계획안_합성.hwpx", size: 2e6 }, { now: 5, random: () => 0.5 });
   assert.match(slot.url, new RegExp(`/upload/${ME}/[a-z0-9-]+\\.hwpx\\?`), "본인 폴더에만 올린다");
   await assert.rejects(commitWork(db, { userId: ME, id: slot.id, kind: "plan", name: "세부계획안_합성.hwpx", size: 2e6 }), /찾지 못했습니다/);
   const rfp = await store(db, "rfp", "제안요청서_합성.hwpx", "서식 채우기에서 연 문서");
   const plan = await store(db, "plan", "세부계획안_합성.hwpx", "제안요청서로 새로 쓰기 · 주제 합성");
+  db.tables.p2_works.push({ id: "zz-other1", kind: "rfp", name: "동료 제안요청서.hwpx", path: `${OTHER}/zz-other1.hwpx`, size: 5, user_id: OTHER, user_email: "colleague@example.test", user_name: null, created_at: "2026-12-01T00:00:00Z" });
+  const team = await listWorks(db, { userId: ME, scope: "all" });
+  assert.equal(team.length, 3, "팀 전체가 보인다");
+  const colleague = team.find(i => i.id === "zz-other1");
+  assert.equal(colleague.mine, false);
+  assert.equal(colleague.by, "colleague", "이름이 없으면 로그인 아이디");
+  await assert.rejects(removeWork(db, "zz-other1", { userId: ME }), /만든 사람이나 Owner/);
+  assert.deepEqual(await removeWork(db, "zz-other1", { userId: ME, owner: true }), { removed: true });
   const list = await listWorks(db, { userId: ME });
   assert.deepEqual(list.map(i => i.id), [plan.id, rfp.id]);
   assert.equal(list[0].by, "합성 사용자");
@@ -82,16 +90,17 @@ test("work store refuses bad input and removes both row and file", async () => {
   await assert.rejects(startWork(db, { userId: "../x", kind: "plan", name: "a.hwpx", size: 10 }), /로그인/);
   const item = await store(db, "form", "채운 서식.hwpx", "x".repeat(500));
   assert.equal(db.tables.p2_works[0].note.length, 300);
-  assert.deepEqual(await removeWork(db, item.id), { removed: true });
+  assert.deepEqual(await removeWork(db, item.id, { userId: ME }), { removed: true });
   assert.equal(db.files.size, 0);
-  assert.deepEqual(await removeWork(db, "../etc"), { removed: false });
-  assert.notEqual(OTHER, ME);
+  assert.deepEqual(await removeWork(db, "../etc", { userId: ME }), { removed: false });
 });
 
-test("p2_works migration keeps files private per user (RLS)", () => {
-  const sql = readFileSync(new URL("../../supabase/migrations/20261203105359_p2_works.sql", import.meta.url), "utf8");
-  assert.match(sql, /'p2-works', false/);
-  assert.match(sql, /foldername\(name\)\)\[1\] = \(select auth\.uid\(\)\)::text/);
-  assert.match(sql, /user_id = \(select auth\.uid\(\)\) or \(select p2_private\.access_level\(\)\) = 'owner'/);
-  assert.match(sql, /enable row level security/);
+test("p2_works migrations: private bucket, own-folder writes, team reads, delete by creator or Owner", () => {
+  const read = f => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), "utf8");
+  const base = read("20261203105359_p2_works.sql"), team = read("20261203174256_p2_works_team.sql"), names = read("20261203174313_p2_works_name_check.sql");
+  assert.match(base, /'p2-works', false/);
+  assert.match(base, /p2_works_obj_insert[\s\S]*foldername\(name\)\)\[1\] = \(select auth\.uid\(\)\)::text/);
+  assert.match(base, /p2_works_delete[\s\S]*user_id = \(select auth\.uid\(\)\) or \(select p2_private\.access_level\(\)\) = 'owner'/);
+  assert.match(team, /p2_works_read on public\.p2_works for select to authenticated\s+using \(\(select p2_private\.is_active\(\)\)\)/);
+  assert.match(names, /user_name is not distinct from \(select p2_private\.my_display_name\(\)\)/);
 });

@@ -169,7 +169,7 @@ export function PlanTab({ handoff, onContinue }) {
     <div className="rfp-heading"><h2>세부계획안 작성</h2><Help label="세부계획안 작성">
       <p>양식이 되는 세부계획안(예전 계획안)의 표·그림·글자 모양은 그대로 두고 문단 글만 바꿉니다. 문서 본문 글과 제안요청서 글, 적은 주제·방향을 Claude에 보냅니다. 그림은 서버로 보내지 않습니다. 회사 인력 명부는 보내지 않습니다.</p>
     </Help></div>
-    <p className="muted">양식으로 쓸 세부계획안과 (필요하면) 제안요청서를 고르고, 작성 방식과 주제·방향을 적으세요. 만든 결과는 내 작업함에 자동 저장됩니다.</p>
+    <p className="muted">양식으로 쓸 세부계획안과 (필요하면) 제안요청서를 고르고, 작성 방식과 주제·방향을 적으세요. 만든 결과는 팀 작업함에 자동 저장됩니다.</p>
     {arrived && <p className="rfp-handoff" role="status">{arrived}</p>}
 
     <section className="rfp-step">
@@ -220,7 +220,7 @@ export function PlanTab({ handoff, onContinue }) {
       <Status t={pdf} />
       <div className="rfp-next">{saver.view}
         <button type="button" disabled={busy} onClick={() => { pickTemplate(Object.assign(new File([r.bytes], r.fileName, { type: 'application/hwp+zip' }), { origin: 'work' })); setMode('refresh'); setArrived(`방금 만든 ‘${r.fileName}’을(를) 양식으로 넣었습니다. 고칠 방향을 적고 다시 만드세요.`); }}>→ 이 결과로 다시 고쳐 쓰기</button>
-        <button type="button" onClick={() => onContinue('works')}>내 작업함 보기</button>
+        <button type="button" onClick={() => onContinue('works')}>작업함 보기</button>
       </div>
       {!!r.notes.length && <><h4>확인할 점</h4><ul>{r.notes.map(n => <li key={n}>{n}</li>)}</ul></>}
       <details><summary>바뀐 문단 보기 ({r.report.samples.length}{r.report.changed > r.report.samples.length ? `/${r.report.changed}` : ''})</summary>

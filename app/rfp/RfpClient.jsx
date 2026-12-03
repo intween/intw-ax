@@ -288,7 +288,7 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
         {result.saved && !result.downloadBlocked && <div>{result.saved} 파일을 내려받았습니다.{display.activity && <> <a href="/activity">활동 기록 보기</a></>}</div>}
         {result.saved && !result.downloadBlocked && <div className="rfp-next">{formSaver.view}
           <button type="button" onClick={() => onContinue('plan', 'rfp', template)}>→ 세부계획안 작성으로 이어가기</button>
-          <button type="button" onClick={() => onContinue('works')}>내 작업함 보기</button>
+          <button type="button" onClick={() => onContinue('works')}>작업함 보기</button>
           <small className="muted">세부계획안에는 채운 서식이 아닌 제안요청서 원문을 넘깁니다(인력 이름을 AI에 보내지 않도록).</small></div>}
         {result.plan && <TeamPlan plan={result.plan} people={candidates.data?.staff || []} orgCells={result.report.org || 0} />}
         <div>채운 셀 {result.report.filledCells} · 채운 행 {result.report.filledRows} · 검증 셀 {result.report.verification.checkedCells} · 초과 {result.report.overflow.length} · 미반영 {result.report.unfilled.length}</div>
@@ -371,7 +371,7 @@ function RecTab() {
       {r.org && <><h3>조직도 초안 · 규칙 기반</h3><ul>{r.org.roles.map(x => <li key={x.name}><strong>{x.role}</strong> {x.name}{x.reportsTo ? ` → ${x.reportsTo}` : ''} <small className="muted">{x.reason}</small></li>)}{r.org.notes.map(n => <li key={n}>{n}</li>)}</ul></>}</>}</section>;
 }
 
-const TABS = [['text', '제안요청서 읽기·개정 비교'], ['fill', '서식 채우기 (HWP 변환 포함)'], ['plan', '세부계획안 작성'], ['works', '내 작업함'], ['rec', '인력·실적 추천'], ['docs', '제출서류 유효기간']];
+const TABS = [['text', '제안요청서 읽기·개정 비교'], ['fill', '서식 채우기 (HWP 변환 포함)'], ['plan', '세부계획안 작성'], ['works', '작업함 (팀 공유)'], ['rec', '인력·실적 추천'], ['docs', '제출서류 유효기간']];
 export { call, download, FileDrop, CandidateList, Help, useTask, Status, Progress, useCandidates };
 export default function RfpClient({ canManage, initialTool }) {
   const [section, setTab] = useWorkspaceSection('tool', 'fill', initialTool);
