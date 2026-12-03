@@ -7,6 +7,7 @@ import { suggestedSelection } from '../../modules/rfp/form-suggestions';
 import { useDisplay } from '../../lib/use-display';
 import { restoreBinaries, SERVER_LIMIT, serverCopy } from '../../modules/rfp/skeleton';
 import { PlanTab, SampleBar } from './PlanTab';
+import { useSaver, WorkBar, WorksTab } from './Works';
 
 /** 실제 진행률: 업로드 바이트(XHR upload.onprogress) → 서버 처리(응답 대기) → 완료. */
 function call(action, body, onState, { blob = false, eta = null } = {}) {
@@ -128,8 +129,11 @@ function FileDrop({ formats, label, file, disabled, select }) {
   </div>;
 }
 
-function FillTab({ candidates, previous, remember }) {
+function FillTab({ candidates, previous, remember, handoff, onContinue }) {
   const setup = useTask(), apply = useTask(), suggest = useTask(), display = useDisplay();
+  const saver = useSaver(), formSaver = useSaver(), [arrived, setArrived] = useState(null);
+  // 다른 탭·작업함에서 넘겨받은 파일을 서식으로 연다.
+  useEffect(() => { if (handoff?.tool === 'fill') { changeFile(handoff.file); setArrived(handoff.file.name); } }, [handoff]); // eslint-disable-line react-hooks/exhaustive-deps
   const [source, setSource] = useState(null), [template, setTemplate] = useState(null);
   const [analysis, setAnalysis] = useState(null), [title, setTitle] = useState('');
   const [staff, setStaff] = useState([]), [perf, setPerf] = useState([]), [mapping, setMapping] = useState('');
@@ -152,6 +156,8 @@ function FillTab({ candidates, previous, remember }) {
     const result = await call('analyze', prepareForm(await serverCopy(doc)), progress, { eta: 10 });
     setAnalysis(result);
     remember({ source, template: doc, analysis: result });
+    // 처음 연 문서는 작업함에 둔다(HWP면 변환본). 예시·작업함에서 가져온 문서는 이미 저장소에 있다.
+    if (!['sample', 'work'].includes(source.origin)) saver.save({ kind: 'rfp', data: doc, name: doc.name, note: doc !== source ? `원본 ${source.name}에서 변환` : '서식 채우기에서 연 문서' });
     return result;
   });
   const pickRecommendations = () => suggest.run(async progress => {
@@ -169,6 +175,8 @@ function FillTab({ candidates, previous, remember }) {
     setNotice(`인력 ${selection.staff.length}명, 실적 ${selection.performance.length}건을 선택했습니다. 요건 충족 여부와 제출 건수를 검토해 주세요.`);
     return recommendation;
   });
+  // 채운 서식은 HWPX로 작업함에 남긴다(PDF로 받았어도 이어서 고칠 수 있게).
+  const keepForm = (bytes, name) => formSaver.save({ kind: 'form', data: bytes, name, note: `제안요청서 ${template.name} · 인력 ${staff.length}명 · 실적 ${perf.length}건` });
   // format: 'hwpx'는 채운 파일 그대로, 'pdf'는 채운 HWPX를 이 브라우저에서 쪽 이미지 PDF로 바꿔 내려받는다.
   const fill = (preview, format = 'hwpx') => apply.run(async progress => {
     const form = prepareForm(await serverCopy(template), {
@@ -185,15 +193,18 @@ function FillTab({ candidates, previous, remember }) {
         const pdf = await hwpxToPdf(bytes, progress);
         progress(null);
         download(new Blob([pdf.bytes], { type: 'application/pdf' }), result.fileName.replace(/\.hwpx$/i, '') + '.pdf');
+        keepForm(bytes, result.fileName);
         return { ...result, saved: `PDF ${pdf.pages}쪽` };
       }
       download(new Blob([bytes], { type: 'application/hwp+zip' }), result.fileName);
+      keepForm(bytes, result.fileName);
       return { ...result, saved: 'HWPX' };
     }
     return result;
   });
 
   function changeFile(file) {
+    setArrived(null);
     setSource(file);
     setTemplate(null);
     setAnalysis(null);
@@ -218,6 +229,8 @@ function FillTab({ candidates, previous, remember }) {
       <p>일반 HWP 5.0~5.1은 이 브라우저 안에서 HWPX로 바꿉니다. 원본은 변환 서버에 보내지 않습니다. 분석과 채우기에는 변환본을 사용합니다. 변환 후 도형·쪽 배치·글꼴은 한컴에서 원본과 비교하세요.</p>
     </Help></div>
     <p className="muted">HWP 또는 HWPX 서식을 열고, 분석 결과에 맞춰 인력과 실적을 선택하세요.</p>
+    {arrived && <p className="rfp-handoff" role="status">‘{arrived}’을(를) 가져왔습니다. 아래 버튼으로 분석하세요.</p>}
+    <WorkBar kinds="rfp" disabled={busy} onPick={changeFile} />
     <SampleBar kind="rfp" disabled={busy} onPick={changeFile} />
     <FileDrop formats={['hwp', 'hwpx']} label="HWP 또는 HWPX 서식 파일" file={source} disabled={busy} select={changeFile} />
     <div className="rfp-row">
@@ -226,6 +239,10 @@ function FillTab({ candidates, previous, remember }) {
       {template && template !== source && <button onClick={() => download(template, template.name)}>변환 HWPX 내려받기</button>}
     </div>
     <Status t={setup} />
+    {analysis && <div className="rfp-next">
+      {saver.view}
+      <button type="button" onClick={() => onContinue('plan', 'rfp', template)} disabled={busy}>→ 이 제안요청서로 세부계획안 작성</button>
+    </div>}
     {analysis && <>
       <section className="rfp-step">
         <h3>추천으로 자료 선택</h3>
@@ -269,6 +286,10 @@ function FillTab({ candidates, previous, remember }) {
       {result && <div className={result.downloadBlocked ? 'rfp-err' : 'rfp-ok'}>
         <strong>{result.downloadBlocked ? '일부 자료가 미반영되어 다운로드를 보류했습니다.' : '산출물 재열기 검증 통과'}</strong>
         {result.saved && !result.downloadBlocked && <div>{result.saved} 파일을 내려받았습니다.{display.activity && <> <a href="/activity">활동 기록 보기</a></>}</div>}
+        {result.saved && !result.downloadBlocked && <div className="rfp-next">{formSaver.view}
+          <button type="button" onClick={() => onContinue('plan', 'rfp', template)}>→ 세부계획안 작성으로 이어가기</button>
+          <button type="button" onClick={() => onContinue('works')}>내 작업함 보기</button>
+          <small className="muted">세부계획안에는 채운 서식이 아닌 제안요청서 원문을 넘깁니다(인력 이름을 AI에 보내지 않도록).</small></div>}
         {result.plan && <TeamPlan plan={result.plan} people={candidates.data?.staff || []} orgCells={result.report.org || 0} />}
         <div>채운 셀 {result.report.filledCells} · 채운 행 {result.report.filledRows} · 검증 셀 {result.report.verification.checkedCells} · 초과 {result.report.overflow.length} · 미반영 {result.report.unfilled.length}</div>
         {result.downloadBlocked && <p>선택 건수를 줄이거나 분석 결과에서 표 종류와 빈 행을 확인해 주세요.</p>}
@@ -350,7 +371,7 @@ function RecTab() {
       {r.org && <><h3>조직도 초안 · 규칙 기반</h3><ul>{r.org.roles.map(x => <li key={x.name}><strong>{x.role}</strong> {x.name}{x.reportsTo ? ` → ${x.reportsTo}` : ''} <small className="muted">{x.reason}</small></li>)}{r.org.notes.map(n => <li key={n}>{n}</li>)}</ul></>}</>}</section>;
 }
 
-const TABS = [['text', '제안요청서 읽기·개정 비교'], ['fill', '서식 채우기 (HWP 변환 포함)'], ['plan', '세부계획안 작성'], ['rec', '인력·실적 추천'], ['docs', '제출서류 유효기간']];
+const TABS = [['text', '제안요청서 읽기·개정 비교'], ['fill', '서식 채우기 (HWP 변환 포함)'], ['plan', '세부계획안 작성'], ['works', '내 작업함'], ['rec', '인력·실적 추천'], ['docs', '제출서류 유효기간']];
 export { call, download, FileDrop, CandidateList, Help, useTask, Status, Progress, useCandidates };
 export default function RfpClient({ canManage, initialTool }) {
   const [section, setTab] = useWorkspaceSection('tool', 'fill', initialTool);
@@ -358,7 +379,21 @@ export default function RfpClient({ canManage, initialTool }) {
   const tabs = canManage ? TABS : TABS.filter(([id]) => id !== 'docs');
   const tab = tabs.some(([id]) => id === section) ? section : 'fill';
   const candidates = useCandidates(tab === 'fill');
+  // 탭을 옮겨도 작업 중인 화면이 사라지지 않게 한 번 연 탭은 숨겨 둔 채 유지한다.
+  const [opened, setOpened] = useState(() => new Set([tab]));
+  useEffect(() => { setOpened(set => (set.has(tab) ? set : new Set([...set, tab]))); }, [tab]);
+  // 탭 사이 이어 쓰기: 만든(연) 파일을 다시 올리지 않고 다음 탭의 칸에 바로 넣는다.
+  const [handoff, setHandoff] = useState(null);
+  const onContinue = (tool, slot, file) => { if (file) setHandoff({ tool, slot, file, at: Date.now() }); setTab(tool); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const panes = {
+    text: () => <TextTab />,
+    fill: () => <FillTab candidates={candidates} previous={previous} remember={remember} handoff={handoff} onContinue={onContinue} />,
+    plan: () => <PlanTab handoff={handoff} onContinue={onContinue} />,
+    works: () => <WorksTab onContinue={onContinue} />,
+    rec: () => <RecTab />,
+    docs: () => <DocsTab />,
+  };
   return <div className="rfp ax-inner">
     <div className="rfp-tabs" role="tablist" aria-label="제안서 도구">{tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
-    {tab === 'text' && <TextTab />}{tab === 'fill' && <FillTab candidates={candidates} previous={previous} remember={remember} />}{tab === 'plan' && <PlanTab />}{tab === 'rec' && <RecTab />}{tab === 'docs' && <DocsTab />}</div>;
+    {tabs.filter(([id]) => opened.has(id) || id === tab).map(([id]) => <div key={id} hidden={id !== tab}>{panes[id]()}</div>)}</div>;
 }

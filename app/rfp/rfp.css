@@ -49,3 +49,11 @@
 .rfp-modes small { grid-column:2; }
 .rfp-step label { display:block; margin:8px 0; }
 .rfp-step textarea { font-family:inherit; font-size:14px; }
+.rfp-chip-work { background:#f2f9f4; border-color:#a9cfb5; }
+.rfp-chip-work b { font-weight:600; color:#175a31; margin-right:4px; }
+.rfp-chip-work small { color:#6a7686; margin-left:4px; }
+.rfp-saved { color:#175a31; font-size:14px; }
+.rfp-next { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:10px; padding-top:10px; border-top:1px dashed #9fcfb0; }
+.rfp-tight { margin:0; gap:6px; }
+.rfp-tag.work-rfp { background:#e8eefb; } .rfp-tag.work-form { background:#fff3d6; } .rfp-tag.work-plan { background:#dff3e6; }
+.rfp-handoff { background:#eef4ff; border:1px solid #bcd0f0; border-radius:6px; padding:8px 12px; margin:0 0 10px; font-size:14px; }

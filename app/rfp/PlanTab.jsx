@@ -4,6 +4,7 @@ import { convertLegacyHwp } from '../../modules/rfp/browser-convert';
 import { hwpxToPdf } from '../../modules/rfp/browser-pdf';
 import { restoreBinaries, serverCopy, stripBinaries } from '../../modules/rfp/skeleton';
 import { call, download, FileDrop, Help, Status, useTask } from './RfpClient';
+import { useSaver, WorkBar } from './Works';
 
 const KIND_LABEL = { rfp: '제안요청서', plan: '세부계획안' };
 const mb = size => `${(size / 1024 / 1024).toFixed(1)}MB`;
@@ -34,7 +35,7 @@ export function SampleBar({ kind, disabled, onPick }) {
       const response = await fetch(url);
       if (!response.ok) throw new Error('예시 문서를 내려받지 못했습니다.');
       const blob = await response.blob();
-      onPick(new File([blob], name, { type: blob.type || 'application/octet-stream' }));
+      onPick(Object.assign(new File([blob], name, { type: blob.type || 'application/octet-stream' }), { origin: 'sample' }));
     } catch (e) { setError(e.message); } finally { setBusy(''); }
   }
   async function add(file) {
@@ -91,10 +92,21 @@ async function writeAll(chunks, write, onDone) {
 
 const SECONDS_PER_CHUNK = 30;
 
-export function PlanTab() {
-  const t = useTask(), pdf = useTask();
-  const [template, setTemplate] = useState(null), [rfp, setRfp] = useState(null);
+const MODE_LABEL = { rfp: '제안요청서로 새로 쓰기', refresh: '예전 계획안 고쳐 쓰기', transfer: '제안요청서 내용 그대로 옮기기' };
+
+export function PlanTab({ handoff, onContinue }) {
+  const t = useTask(), pdf = useTask(), saver = useSaver();
+  const [template, setTemplate] = useState(null), [rfp, setRfp] = useState(null), [arrived, setArrived] = useState('');
   const [mode, setMode] = useState('rfp'), [topic, setTopic] = useState(''), [direction, setDirection] = useState('');
+  // 서식 채우기·작업함에서 넘겨받은 파일을 해당 칸에 넣는다(다시 올릴 필요 없음).
+  useEffect(() => {
+    if (handoff?.tool !== 'plan') return;
+    if (handoff.slot === 'template') { setTemplate(handoff.file); setMode('refresh'); setArrived(`양식으로 ‘${handoff.file.name}’을(를) 가져왔습니다. 고쳐 쓸 방향을 적으세요.`); }
+    else { setRfp(handoff.file); setArrived(`제안요청서로 ‘${handoff.file.name}’을(를) 가져왔습니다. 양식과 주제·방향을 정하세요.`); }
+    t.setResult(null);
+  }, [handoff]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickTemplate = file => { setTemplate(file); setArrived(''); t.setResult(null); };
+  const pickRfp = file => { setRfp(file); setArrived(''); };
   const needsRfp = mode !== 'refresh';
   const busy = t.busy || pdf.busy;
   const ready = template && (!needsRfp || rfp) && (mode === 'transfer' || topic.trim() || direction.trim());
@@ -142,6 +154,7 @@ export function PlanTab() {
     progress({ phase: '그림을 다시 넣는 중', pct: null });
     const finished = removed ? restoreBinaries(fromBase64(out.dataBase64), original) : fromBase64(out.dataBase64);
     download(new Blob([finished], { type: 'application/hwp+zip' }), out.fileName);
+    saver.save({ kind: 'plan', data: finished, name: out.fileName, note: [MODE_LABEL[mode], topic.trim() && `주제 ${topic.trim()}`, `양식 ${template.name}`, rfp && `제안요청서 ${rfp.name}`].filter(Boolean).join(' · ') });
     return { ...out, bytes: finished, failed, chunks: chunks.length, notes: [...new Set(written.flatMap(w => w.notes || []))].slice(0, 12) };
   });
 
@@ -156,12 +169,14 @@ export function PlanTab() {
     <div className="rfp-heading"><h2>세부계획안 작성</h2><Help label="세부계획안 작성">
       <p>양식이 되는 세부계획안(예전 계획안)의 표·그림·글자 모양은 그대로 두고 문단 글만 바꿉니다. 문서 본문 글과 제안요청서 글, 적은 주제·방향을 Claude에 보냅니다. 그림은 서버로 보내지 않습니다. 회사 인력 명부는 보내지 않습니다.</p>
     </Help></div>
-    <p className="muted">양식으로 쓸 세부계획안과 (필요하면) 제안요청서를 고르고, 작성 방식과 주제·방향을 적으세요.</p>
+    <p className="muted">양식으로 쓸 세부계획안과 (필요하면) 제안요청서를 고르고, 작성 방식과 주제·방향을 적으세요. 만든 결과는 내 작업함에 자동 저장됩니다.</p>
+    {arrived && <p className="rfp-handoff" role="status">{arrived}</p>}
 
     <section className="rfp-step">
       <h3>1. 양식이 될 세부계획안</h3>
-      <SampleBar kind="plan" disabled={busy} onPick={file => { setTemplate(file); t.setResult(null); }} />
-      <FileDrop formats={['hwp', 'hwpx']} label="세부계획안 양식 HWP 또는 HWPX" file={template} disabled={busy} select={file => { setTemplate(file); t.setResult(null); }} />
+      <WorkBar kinds="plan" disabled={busy} onPick={pickTemplate} />
+      <SampleBar kind="plan" disabled={busy} onPick={pickTemplate} />
+      <FileDrop formats={['hwp', 'hwpx']} label="세부계획안 양식 HWP 또는 HWPX" file={template} disabled={busy} select={pickTemplate} />
     </section>
 
     <section className="rfp-step">
@@ -176,8 +191,9 @@ export function PlanTab() {
 
     <section className="rfp-step">
       <h3>3. 제안요청서 {needsRfp ? '(필수)' : '(선택)'}</h3>
-      <SampleBar kind="rfp" disabled={busy} onPick={setRfp} />
-      <FileDrop formats={['hwp', 'hwpx', 'pdf']} label="제안요청서 HWP·HWPX·PDF" file={rfp} disabled={busy} select={setRfp} />
+      <WorkBar kinds="rfp" disabled={busy} onPick={pickRfp} />
+      <SampleBar kind="rfp" disabled={busy} onPick={pickRfp} />
+      <FileDrop formats={['hwp', 'hwpx', 'pdf']} label="제안요청서 HWP·HWPX·PDF" file={rfp} disabled={busy} select={pickRfp} />
       {rfp && <button type="button" disabled={busy} onClick={() => setRfp(null)}>제안요청서 빼기</button>}
     </section>
 
@@ -202,6 +218,10 @@ export function PlanTab() {
         <button onClick={savePdf} disabled={busy}>PDF로 내려받기</button>
       </div>
       <Status t={pdf} />
+      <div className="rfp-next">{saver.view}
+        <button type="button" disabled={busy} onClick={() => { pickTemplate(Object.assign(new File([r.bytes], r.fileName, { type: 'application/hwp+zip' }), { origin: 'work' })); setMode('refresh'); setArrived(`방금 만든 ‘${r.fileName}’을(를) 양식으로 넣었습니다. 고칠 방향을 적고 다시 만드세요.`); }}>→ 이 결과로 다시 고쳐 쓰기</button>
+        <button type="button" onClick={() => onContinue('works')}>내 작업함 보기</button>
+      </div>
       {!!r.notes.length && <><h4>확인할 점</h4><ul>{r.notes.map(n => <li key={n}>{n}</li>)}</ul></>}
       <details><summary>바뀐 문단 보기 ({r.report.samples.length}{r.report.changed > r.report.samples.length ? `/${r.report.changed}` : ''})</summary>
         <div className="table-wrap"><table><thead><tr><th>원래</th><th>바뀐 글</th></tr></thead><tbody>
