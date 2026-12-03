@@ -144,7 +144,7 @@ button.link { border:0; background:none; padding:0; color:var(--accent); text-al
 .cc-svg { width:100%; height:auto; display:block; } .cc-grid { stroke:#e3e8ef; } .cc-axis { font-size:10px; fill:#607086; } .cc-val { font-size:10px; font-weight:700; fill:#1e293b; }
 .cc-hit { cursor:pointer; outline:none; } .cc-hit:focus-visible { outline:3px solid #df9b24; outline-offset:1px; }
 .cc-tip { min-height:1.6em; margin:6px 0 0; font-size:13px; color:var(--ink); }
-.cc-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+.cc-sr { position:absolute; width:1px; height:1px; margin:-1px; padding:0; border:0; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; }
 .cc-hbars { list-style:none; padding:0; margin:0; display:grid; gap:8px; }
 .cc-hbars li { display:grid; grid-template-columns:minmax(70px,32%) 1fr auto; gap:4px 10px; align-items:center; font-size:13px; border-radius:6px; padding:2px 4px; }
 .cc-hbars li.on,.cc-legend li.on { background:#eef4ff; } .cc-hbars li:focus-visible,.cc-legend li:focus-visible { outline:3px solid #df9b24; }

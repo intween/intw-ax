@@ -7,9 +7,9 @@ export const SHADES = ['#244b86', '#4c76b3', '#7f9fcc', '#b0c4e0', '#6b7a90', '#
 const shade = (i) => SHADES[i % SHADES.length];
 
 function Table({ caption, head, rows }) {
-  return <table className="cc-sr"><caption>{caption}</caption>
+  return <div className="cc-sr"><table><caption>{caption}</caption>
     <thead><tr>{head.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
-    <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => j ? <td key={j}>{c}</td> : <th key={j} scope="row">{c}</th>)}</tr>)}</tbody></table>;
+    <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => j ? <td key={j}>{c}</td> : <th key={j} scope="row">{c}</th>)}</tr>)}</tbody></table></div>;
 }
 
 export function ChartCard({ title, takeaway, children, actions }) {
