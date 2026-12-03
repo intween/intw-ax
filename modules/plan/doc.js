@@ -17,8 +17,8 @@ const HEADING = /^\s*(?:[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]\b|[A-Z]\d+\s*[.．]|\d+
 const runsOf = p => children(p, 'run');
 const segmentsOf = p => runsOf(p).flatMap(run => children(run, 't'));
 const paraText = p => segmentsOf(p).map(t => t.textContent || '').join('');
-/** 표·그림 같은 개체를 품은 문단은 글만 있는 문단이 아니다(개체 안 문단은 따로 다룬다). */
-const hasObject = p => runsOf(p).some(run => children(run).some(c => !['t', 'secPr', 'ctrl'].includes(localName(c))));
+/** 문단 설정(secPr)이 든 문단은 글을 바꾸지 않는다. 그림·도형과 글이 함께 있는 문단('□ 창업 기초교육')은 글 조각만 바꾼다(개체는 그대로). */
+const hasSection = p => runsOf(p).some(run => children(run, 'secPr').length);
 
 function cellOf(p) {
   let node = p.parentNode, cell = null, depth = 0;
@@ -44,7 +44,7 @@ export function planUnits(input, { fileName = '세부계획안.hwpx' } = {}) {
   docs.forEach(({ doc }, s) => {
     const tables = descendants(doc, 'tbl');
     descendants(doc, 'p').forEach((p, i) => {
-      if (hasObject(p)) return;
+      if (hasSection(p) && !paraText(p).trim()) return;
       const text = paraText(p).replace(/\s+/g, ' ').trim();
       if (!text || /^[\s\p{P}\p{S}\d]*$/u.test(text) && text.length < 3) return;
       const cell = cellOf(p);
@@ -132,7 +132,6 @@ export function applyPlan(input, replacements, { fileName = '세부계획안.hwp
   docs.forEach(({ doc }, s) => {
     descendants(doc, 'p').forEach((p, i) => {
       const id = `${s}:${i}`, text = wanted.get(id); if (text === undefined) return;
-      if (hasObject(p)) { skipped.push(id); return; }
       const before = paraText(p);
       if (before.replace(/\s+/g, ' ').trim() === text) return;
       // 원래 빈칸을 살려 쓴 글(written)이 실제로 문서에 들어가는 글이다. 검증도 이것과 비교한다.
