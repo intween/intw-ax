@@ -68,9 +68,11 @@ export async function rfpRecords(db, action, input) {
     return { person: data };
   }
   if (!['candidates', 'fill', 'recommend', 'org'].includes(action)) return {};
-  const [staff, performance] = await Promise.all([
+  const [staff, performance, pool] = await Promise.all([
     readRecords(db, 'staff', action === 'fill' ? requestedIds(input, 'staffIds') : null),
     action === 'org' ? [] : readRecords(db, 'performance', action === 'fill' ? requestedIds(input, 'performanceIds') : null),
+    // 채우기: 사람별 '주요 수행실적'을 고를 때 회사 실적 전체에서 제안요청서와 비슷한 것을 찾는다.
+    action === 'fill' ? readRecords(db, 'performance', null) : [],
   ]);
-  return { staff, performance };
+  return { staff, performance, pool };
 }

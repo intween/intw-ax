@@ -120,3 +120,17 @@ test("Claude plan: sends no names, maps S/P refs back, rejects refusals", async 
   await assert.rejects(aiTeamPlan({ rfpText: "x", staff, performance: perf, base }, { client: refuse }), /처리하지/);
   await assert.rejects(aiTeamPlan({ rfpText: "x", staff, performance: perf, base }, { env: {} }), /꺼져/);
 });
+
+test("fill action: plan picks similar company 실적 per person and returns the plan", async () => {
+  const { actions } = await import("../../modules/rfp/service.js");
+  const bytes = archive([table([["구분", "업체명", "성 명", "직위", "담당업무", "주요용역 수행실적", "근무경력", "최종학력(전공학위)"], ...Array(4).fill(Array(8).fill(null))])]);
+  const form = new FormData();
+  form.set("file", new File([bytes], "합성 축제 운영 제안요청서.hwpx"));
+  form.set("staffIds", "[]"); form.set("performanceIds", "[]"); form.set("ai", "0");
+  const pool = [{ id: "q1", taskName: "합성 도서 납품", year: "2025" }, { id: "q2", taskName: "합성 축제 운영 대행", year: "2024" }, { id: "q3", taskName: "합성 축제 운영 용역", year: "2018" }];
+  const out = await actions.fill(form, { staff, performance: [], pool });
+  assert.equal(out.plan.source, "rule");
+  assert.match(out.plan.members.s3.mainWork, /^합성 축제 운영 대행/, "입사(2022) 후의 비슷한 실적");
+  assert.match(out.plan.members.s1.mainWork, /합성 축제 운영/);
+  assert.ok(out.dataBase64);
+});

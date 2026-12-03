@@ -4,7 +4,7 @@
  * 이름·연락처 같은 값은 여기서 만들지 않는다. 명부에 있는 값만 옮긴다.
  */
 export const COMPANY_NAME = '(주)인트윈';
-const RANKS = ['대표이사', '대표', '부사장', '전무', '상무', '이사', '본부장', '센터장', '실장', '부장', '수석', '팀장', '차장', '책임', '과장', '대리', '선임', '주임', '연구원', '사원', '인턴'];
+const RANKS = ['대표이사', '대표', '부사장', '전무', '상무', '이사', '본부장', '센터장', '실장', '부장', '수석', '팀장', '디렉터', '파트장', '차장', '책임', '과장', '대리', '매니저', '선임', '주임', '연구원', '사원', '인턴'];
 export const rankOf = position => { const p = String(position || ''); const i = RANKS.findIndex(r => p.includes(r)); return i < 0 ? RANKS.length : i; };
 const UNITS = [
   [/디자인|그래픽|브랜드/, '디자인', '디자인'],
@@ -15,11 +15,12 @@ const UNITS = [
   [/기획|전략|사업|운영|컨설팅|교육|행사/, '운영', '기획·운영'],
 ];
 const unitOf = person => UNITS.find(([re]) => re.test(`${person.department || ''} ${person.position || ''}`)) || [null, '운영', '사업 운영'];
-/** 서식 칸이 좁으므로 실적은 1건(18자 이내)과 '외 N건'으로 줄인다. */
+/** 서식 칸이 좁으므로 실적은 1건(앞의 연도 빼고 22자 이내)과 '외 N건'으로 줄인다. */
 export function shortWorks(list) {
   const items = list.filter(Boolean);
   if (!items.length) return '';
-  const first = items[0].length > 18 ? `${items[0].slice(0, 17)}…` : items[0];
+  const title = items[0].replace(/^\s*(?:20|19)\d{2}\s*(?:년도|년)?\s*/, '').trim() || items[0];
+  const first = title.length > 22 ? `${title.slice(0, 21)}…` : title;
   return items.length > 1 ? `${first} 외 ${items.length - 1}건` : first;
 }
 
@@ -33,11 +34,10 @@ export function tenureText(hiredOn, now = new Date()) {
   return [y && `${y}년`, (mo || !y) && `${mo}개월`].filter(Boolean).join(' ');
 }
 
-/** 그 사람 입사 후의 선택 실적 최대 2건(최근순). 회사 실적이므로 개인 참여 여부는 사람이 확인한다. */
+/** 그 사람 입사 후의 실적 최대 2건(받은 순서 = 제안요청서와 비슷한 순). 회사 실적이므로 개인 참여 여부는 사람이 확인한다. */
 function mainWorkFor(person, performance) {
   const since = Number(String(person.hiredOn || '').slice(0, 4)) || 0;
-  return shortWorks(performance.filter(p => !since || Number(p.year) >= since).sort((a, b) => Number(b.year || 0) - Number(a.year || 0))
-    .map(p => p.taskName));
+  return shortWorks(performance.filter(p => !since || Number(p.year) >= since).slice(0, 2).map(p => p.taskName));
 }
 
 export function ruleTeamPlan(staff, performance = [], { unitSlots = 0 } = {}) {

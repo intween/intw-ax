@@ -36,17 +36,21 @@ export const actions = {
     const { text } = await extractText(name, bytes);
     return { analysis, requirements, recommendationText: text.slice(0, 10000) };
   },
-  async fill(form, { staff, performance }) {
+  async fill(form, { staff, performance, pool = [] }) {
     const { name, bytes } = await fileBytes(form, 'file');
     // 작성안: 검증 단계에서 만든 것을 다시 받으면 그대로 쓰고(같은 결과), 없으면 규칙 → Claude 순으로 만든다.
     let plan = sanitizeTeamPlan(json(form, 'plan', null), staff);
     if (!plan) {
       const unitSlots = orgUnitSlots(bytes, { fileName: name });
-      plan = ruleTeamPlan(staff, performance, { unitSlots });
+      const { text } = staff.length ? await extractText(name, bytes) : { text: '' };
+      // 사람별 주요 실적 후보: 회사 실적 중 이 제안요청서와 비슷한 순(없으면 선택한 실적).
+      const similar = pool.length ? recommendForRfp({ name, body: text, performances: pool, staff: [] }).matches : [];
+      const byId = new Map(pool.map(p => [p.id, p]));
+      const works = similar.length ? similar.map(m => byId.get(m.id) || m).slice(0, 12) : performance;
+      plan = ruleTeamPlan(staff, works, { unitSlots });
       if (staff.length && aiPlanEnabled() && form.get('ai') !== '0') {
         try {
-          const { text } = await extractText(name, bytes);
-          plan = await aiTeamPlan({ rfpText: text, staff, performance, base: plan, unitSlots });
+          plan = await aiTeamPlan({ rfpText: text, staff, performance: works, base: plan, unitSlots });
         } catch {
           plan.notes = [...plan.notes, 'AI 작성안을 만들지 못해 규칙 기반 작성안을 썼습니다.'];
         }
