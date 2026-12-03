@@ -29,6 +29,15 @@ test("tenure and placeholders", () => {
   for (const v of ["성명", "직위", "사업책임자"]) assert.ok(!isPlaceholderText(v), v);
 });
 
+test("rule plan: a full-time PM, and one department spread over the org boxes", () => {
+  const same = [staff[0], { ...staff[1], workType: "비상근" }, { ...staff[2], department: "기획실" }, { ...staff[3], workType: "상근" }, { id: "s5", name: "합성마", position: "주임", department: "기획실", workType: "상근" }];
+  const plan = ruleTeamPlan(same, [], { unitSlots: 3 });
+  assert.equal(plan.leadId, "s3", "비상근 실장보다 상근 선임");
+  assert.equal(plan.divisions.length, 3);
+  assert.equal(new Set(plan.divisions.map(d => d.name)).size, 3);
+  assert.ok(plan.divisions.every(d => plan.members[d.leadId].role !== "총괄(PM)"));
+});
+
 test("rule plan: PM is the senior non-CEO, divisions split to match org boxes", () => {
   const plan = ruleTeamPlan(staff, perf, { unitSlots: 2 });
   assert.equal(plan.ceoId, "s1");

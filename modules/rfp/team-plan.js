@@ -43,28 +43,33 @@ function mainWorkFor(person, performance) {
 export function ruleTeamPlan(staff, performance = [], { unitSlots = 0 } = {}) {
   const people = staff.filter(p => p && p.id && p.name);
   const ceo = people.find(p => /대표/.test(p.position || ''));
-  const others = people.filter(p => p !== ceo).sort((a, b) => rankOf(a.position) - rankOf(b.position));
+  // PM은 대표가 아닌 상근 인력 중 직위가 가장 높은 사람. 비상근은 상근이 없을 때만.
+  const seniority = (a, b) => (a.workType === '비상근') - (b.workType === '비상근') || rankOf(a.position) - rankOf(b.position);
+  const others = people.filter(p => p !== ceo).sort(seniority);
   const lead = others.length >= 2 ? others[0] : ceo || others[0];
-  const groups = new Map();
+  const groups = new Map(), unitName = new Map();
   for (const p of people) {
     if (p === lead || (p === ceo && ceo !== lead)) continue;
     const [, unit] = unitOf(p);
     if (!groups.has(unit)) groups.set(unit, []);
     groups.get(unit).push(p);
   }
-  // 조직도 부문 칸이 더 많고 한 부문에 여러 명이면, 부문장이 아닌 사람을 '지원' 부문으로 나눠 칸을 채운다.
-  for (const [name, list] of [...groups]) {
-    if (!unitSlots || groups.size >= unitSlots || list.length < 2) continue;
-    const sorted = list.sort((a, b) => rankOf(a.position) - rankOf(b.position));
-    groups.set(name, sorted.slice(0, 1));
-    groups.set(`${name}지원`, sorted.slice(1));
+  // 조직도 부문 칸이 더 많으면, 가장 큰 부문의 막내를 아직 없는 부문으로 옮겨 칸 수를 맞춘다.
+  const spare = UNITS.map(([, name]) => name).filter(name => !groups.has(name));
+  while (unitSlots && groups.size < unitSlots && spare.length) {
+    const [, biggest] = [...groups].sort((a, b) => b[1].length - a[1].length)[0] || [];
+    if (!biggest || biggest.length < 2) break;
+    const moved = biggest.sort(seniority).pop();
+    groups.set(spare.shift(), [moved]);
   }
+  for (const [name, list] of groups) for (const p of list) unitName.set(p, name);
+  const roleOf = p => UNITS.find(([, name]) => name === unitName.get(p))?.[2] || unitOf(p)[2];
   const divisions = [...groups].map(([name, list]) => {
     const sorted = list.sort((a, b) => rankOf(a.position) - rankOf(b.position));
     return { name: `${name} 부문`, leadId: sorted[0].id, memberIds: sorted.map(p => p.id) };
   });
   const members = Object.fromEntries(people.map(p => [p.id, {
-    role: p === lead ? '총괄(PM)' : p === ceo ? '사업 자문' : unitOf(p)[2],
+    role: p === lead ? '총괄(PM)' : p === ceo ? '사업 자문' : roleOf(p),
     assignment: p.workType === '비상근' ? '참여' : '전담',
     mainWork: mainWorkFor(p, performance),
   }]));
