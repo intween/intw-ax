@@ -39,6 +39,7 @@ export function PerformanceCharts({ filterable = false }) {
   const options = bounds.min ? Array.from({ length: Number(bounds.max) - Number(bounds.min) + 1 }, (_, i) => String(Number(bounds.min) + i)) : [];
   const total = years.reduce((s, r) => s + r.count, 0);
   const categories = topWithOther(toRows(d?.by_category), 6);
+  const evidence = toRows(d?.by_evidence);
   const clients = toRows(d?.top_clients);
   const amountYears = years.filter((r) => Number(r.amount) > 0);
   const amountTotal = years.reduce((s, r) => s + Number(r.amount || 0), 0);
@@ -58,9 +59,12 @@ export function PerformanceCharts({ filterable = false }) {
           valueLabel={formatWonShort} axisLabel={formatWonShort}
           label={`연도별 계약 금액. ${amountYears.map((r) => `${r.year}년 ${formatWon(r.amount)}`).join(', ')}`} /> : <ChartEmpty />}
       </ChartCard>
-      <ChartCard title="분야별 실적" takeaway={shareTakeaway(categories, '건', '전체 실적')}>
+      {categories.length > 1 && <ChartCard title="분야별 실적" takeaway={shareTakeaway(categories, '건', '전체 실적')}>
         <DonutChart rows={categories.map((r) => ({ label: r.label, value: r.count }))} label={describeSeries('분야별 실적', categories)} />
-      </ChartCard>
+      </ChartCard>}
+      {evidence.length > 0 && <ChartCard title="실적 증빙 현황" takeaway={shareTakeaway(evidence, '건', '전체 실적')}>
+        <DonutChart rows={evidence.map((r) => ({ label: r.label, value: r.count }))} label={describeSeries('실적 증빙 현황', evidence)} />
+      </ChartCard>}
       <ChartCard title="상위 발주처" takeaway={clients[0] ? `가장 많은 발주처는 ${clients[0].label} (${clients[0].count}건)` : ''}>
         <HBarChart rows={clients.map((r) => ({ label: r.label, value: r.count, detail: r.amount > 0 ? `금액 ${formatWon(r.amount)}` : undefined }))}
           label={describeSeries('상위 발주처', clients)} />

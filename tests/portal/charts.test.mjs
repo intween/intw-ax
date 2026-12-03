@@ -41,17 +41,19 @@ test('p2_charts aggregates only numeric amounts and honours the year range', asy
   const db = new PGlite();
   t.after(() => db.close());
   await db.exec(`create schema p2_private; create role authenticated; create role anon;
-    create table public.p2_performance (record_key text, title text, client text, year text, amount text, category text);
+    create table public.p2_performance (record_key text, title text, client text, issuer text, evidence_status text, year text, amount text, category text);
     create table public.p2_people (employee_id text, department text, position text, work_type text, employment_status text);`);
-  const sql = await readFile(new URL('../../supabase/migrations/20261203033940_p2_charts.sql', import.meta.url), 'utf8');
-  await db.exec(sql);
+  const sql = await readFile(new URL('../../supabase/migrations/20261203034204_p2_issuer_evidence.sql', import.meta.url), 'utf8');
+  await db.exec(sql.slice(sql.indexOf('create or replace function public.p2_charts')));
   await db.exec(`insert into public.p2_performance values
-    ('1','t','테스트기관A','2024','1,000,000','용역'), ('2','t','테스트기관A','2025','2 000 000','용역'),
-    ('3','t','테스트기관B','2025','약 3억','물품'), ('4','t',null,'2025',null,null);
+    ('1','t','테스트기관A',null,'나라장터','2024','1,000,000','용역'), ('2','t',null,'테스트기관A','수기실적 발급완료','2025','2 000 000','용역'),
+    ('3','t','','테스트기관B','계약금액이 낮아, 수기실적증명 미발행','2025','약 3억','물품'), ('4','t',null,null,null,'2025',null,null);
     insert into public.p2_people values ('e1','기획실','팀장','상근','재직'),('e2','기획실','사원','비상근','재직'),('e3','','사원','상근','퇴사');`);
   const all = (await db.query('select public.p2_charts() r')).rows[0].r;
   assert.deepEqual(all.by_year, [{ year: '2024', count: 1, amount: 1000000 }, { year: '2025', count: 3, amount: 2000000 }]);
-  assert.equal(all.by_category.find((c) => c.label === '기타').count, 1);
+  assert.deepEqual(all.by_category.map((c) => c.label).sort(), ['물품', '용역'], '빈 분야는 집계하지 않는다');
+  assert.deepEqual(Object.fromEntries(all.by_evidence.map((e) => [e.label, e.count])), { 나라장터: 1, 수기실적: 1, '발급불가·미발행': 1, 미기재: 1 });
+  assert.equal(all.top_clients[0].count, 2, 'client가 비면 issuer를 발주처로 쓴다');
   assert.equal(all.top_clients[0].label, '테스트기관A');
   assert.equal(all.top_clients.length, 2);
   assert.deepEqual(all.people_by_department, [{ label: '기획실', count: 2 }]);
