@@ -6,7 +6,7 @@ import { activeRoles, allRoles, portalSession } from '../../lib/session';
 import { INVENTORY } from '../../modules/rfp/inventory.js';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: '제안요청서 도구 | 인트윈 AX', robots: { index: false, follow: false } };
+export const metadata = { title: '제안서 도구 · INTWEEN Atlas', robots: { index: false, follow: false } };
 
 export default async function Page({ searchParams }) {
   const [{ tool }, { role }] = await Promise.all([searchParams, portalSession({ readOnly: true })]);

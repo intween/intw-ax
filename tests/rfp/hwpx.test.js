@@ -38,7 +38,14 @@ test('private field columns stay blank, private existing values are redacted in 
  const blank=archive([table([['성명','직위','생년월일'],[null,null,null]])]);
  const result=fillHwpx(blank,{staff:[staff[0]]});assert.deepEqual(analyzeHwpx(result.bytes).tables[0].rows[1].map(c=>c.text),['합성 참여인력 A','합성 직위','']);
  const populated=archive([table([['성명','직위','생년월일'],['합성 인력','합성 직위','PRIVATE_SENTINEL']])]);
- assert.doesNotMatch(JSON.stringify(analyzeHwpx(populated)),/PRIVATE_SENTINEL/);assert.throws(()=>fillHwpx(populated,{staff}),/금지 개인정보/);
+ assert.doesNotMatch(JSON.stringify(analyzeHwpx(populated)),/PRIVATE_SENTINEL/);
+ const leaked=archive([table([['성명','직위','주민등록번호'],['합성 인력','합성 직위','900101-1234567'],[null,null,null]])]);
+ assert.throws(()=>fillHwpx(leaked,{staff}),error=>/개인정보로 보이는 값/.test(error.message)&&!/900101/.test(error.message));
+ const mixed=archive([table([['성명','직위','주민등록번호'],['합성 인력','합성 직위','900101-1234567']]),table([['성명','직위'],[null,null]])]);
+ const partial=fillHwpx(mixed,{staff:[staff[0]]});assert.ok(partial.report.unfilled.some(item=>item.reason.includes('개인정보')));assert.equal(partial.report.verification.matchedStaffIds.length,1);assert.doesNotMatch(JSON.stringify(partial.report),/900101/);
+ // Real RFP checklists mention 주민등록등본 in sentences; that is not a private label and must not block filling.
+ const checklist=archive([table([['⑤ 법인등기부등본 1부(개인사업자인 경우 주민등록등본) ※ 최근 3개월 이내 발급본'],['⑥ 법인인감증명서 1부']]),table([['성명','직위'],[null,null]])]);
+ assert.equal(fillHwpx(checklist,{staff:[staff[0]]}).report.verification.matchedStaffIds.length,1);
 });
 test('malformed XML / non-HWPX / oversized / active code / traversal / invalid ZIP are refused',()=>{
  assert.throws(()=>analyzeHwpx(staffFixture(),{fileName:'원본.hwp'}),/HWPX/);

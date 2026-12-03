@@ -25,7 +25,9 @@ const ALIASES = {
 const FORBIDDEN_LABEL = /생년월|생일|주민등록|주민번호|개인연락처|휴대폰|휴대전화|핸드폰|집주소|자택주소|개인주소|주소|전화번호|연락처|이메일|email|전자우편|계좌|급여|연봉|보수|비밀번호|비상연락|긴급연락|혈액형|성별|종교|병역|건강|장애정보/;
 export const normalizeLabel = value => String(value ?? '').toLowerCase().replace(/[\s()（）:：.\-_/]/g,'');
 export const isBlankCell = value => /^[\s\-–—_.·]*$/.test(String(value ?? ''));
-export const isForbiddenHwpxLabel = value => FORBIDDEN_LABEL.test(normalizeLabel(value));
+export const isForbiddenHwpxLabel = value => { const label = normalizeLabel(value); return label.length > 0 && label.length <= 24 && FORBIDDEN_LABEL.test(label); };
+// Values that look like real personal data (RRN, phone, e-mail, account). Labels and sentences are not values.
+export const looksPrivateValue = value => /\d{6}\s*-\s*[1-4]\d{6}|\d{6}\s*-\s*[1-4]\*{6}|(?:01[016789]|0\d{1,2})\s*[-.)]\s*\d{3,4}\s*[-.]\s*\d{4}|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\d{2,6}-\d{2,6}-\d{4,8}/.test(String(value ?? ''));
 const aliasMaps = Object.fromEntries(Object.entries(ALIASES).map(([kind,fields])=>[kind,Object.fromEntries(Object.entries(fields).flatMap(([field,labels])=>labels.map(label=>[normalizeLabel(label),field])))]));
 const fieldsByKind = Object.fromEntries(Object.entries(HWPX_FIELDS).map(([kind,fields])=>[kind,new Set(fields.map(f=>f.value))]));
 function fail(message) { throw new Error(message); }
@@ -186,12 +188,13 @@ function safeValue(record,field,kind,index){
   return text||'확인 필요';
 }
 function validatePrivacy(grid,mapping){
-  // Do not output existing private values in a forbidden labelled field. Reject, never log values.
+  // Never output existing private values in a forbidden labelled field. Report, never log values.
   const labelRow=grid[mapping.headerRow]||[];
   const forbiddenColumns=labelRow.flatMap((cell,i)=>isForbiddenHwpxLabel(textOf(cell))?[i]:[]);
-  grid.forEach((row,rowIndex)=>row.forEach((cell,column)=>{if(isForbiddenHwpxLabel(textOf(cell))){for(const following of grid.slice(rowIndex+1)){const value=following[column]&&textOf(following[column]);if(value&&!isBlankCell(value)&&!matchField(value,'staff')&&!matchField(value,'performance')&&!isForbiddenHwpxLabel(value))fail('원본의 금지 개인정보 칸에 값이 있습니다. 해당 값을 제거한 빈 서식을 사용하세요.');}}}));
-  for(const row of grid){for(let col=0;col<row.length-1;col++){if(isForbiddenHwpxLabel(textOf(row[col])) && !isBlankCell(textOf(row[col+1])) && !matchField(textOf(row[col+1]),'staff') && !matchField(textOf(row[col+1]),'performance') && !isForbiddenHwpxLabel(textOf(row[col+1])))fail('원본의 금지 개인정보 항목에 값이 있습니다. 개인정보를 제거한 서식을 사용하세요.');}}
-  return new Set(forbiddenColumns);
+  let leak=false;
+  grid.forEach((row,rowIndex)=>row.forEach((cell,column)=>{if(isForbiddenHwpxLabel(textOf(cell))){for(const following of grid.slice(rowIndex+1)){const value=following[column]&&textOf(following[column]);if(value&&looksPrivateValue(value))leak=true;}}}));
+  for(const row of grid){for(let col=0;col<row.length-1;col++){if(isForbiddenHwpxLabel(textOf(row[col]))&&looksPrivateValue(textOf(row[col+1])))leak=true;}}
+  return {forbidden:new Set(forbiddenColumns),leak};
 }
 function validateMapping(mapping,details){
   if(!['staff','performance','unknown'].includes(mapping.kind))fail('서식 종류는 staff/performance/unknown만 지원합니다.');
@@ -265,8 +268,10 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
     const doc=parseXml(archive.files.get(sectionName));let sectionChanged=false;
     topTables(doc).forEach((table,index)=>{
       const id=`${sectionName}#${index}`,details=analysis.tables.find(item=>item.id===id),mapping=profiles.get(id)||{kind:'unknown',mode:'repeat',headerRow:details.headerRow};
-      const grid=gridFor(table),forbidden=validatePrivacy(grid,mapping);
+      const grid=gridFor(table);
       if(mapping.kind==='unknown'){report.unfilled.push({tableId:id,reason:'매핑 미지정'});return;}
+      const {forbidden,leak}=validatePrivacy(grid,mapping);
+      if(leak){report.unfilled.push({tableId:id,reason:'원본 표에 개인정보로 보이는 값이 있어 채우지 않음'});report.warnings.push('개인정보로 보이는 값(주민번호·전화·이메일 등)이 남아 있는 표는 건너뛰었습니다. 해당 값을 지운 서식을 쓰면 채울 수 있습니다.');return;}
       const records=mapping.kind==='staff'?staff:performance;
       if(!records.length){report.unfilled.push({tableId:id,reason:'선택한 데이터 없음'});return;}
       const write=(cell,field,item,recordIndex,row,column)=>{const value=safeValue(item,field,mapping.kind,recordIndex);if(setCellText(cell,value)){writes.push({sectionName,tableIndex:index,row,column,field,value,kind:mapping.kind,recordId:recordKey(item,recordIndex)});report.filledCells++;sectionChanged=true;return true;}report.unfilled.push({tableId:id,reason:'텍스트를 넣을 문단이 없는 셀'});return false;};
@@ -298,6 +303,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
     });
     if(sectionChanged){archive.files.set(sectionName,strToU8(new XMLSerializer().serializeToString(doc)));changed=true;}
   }
+  if(!changed&&report.unfilled.some(item=>item.reason.includes('개인정보')))fail('개인정보로 보이는 값(주민번호·전화·이메일 등)이 남아 있는 표만 있어 채우지 않았습니다. 해당 값을 지운 서식을 올려 주세요.');
   if(!changed)fail('채울 수 있는 빈 칸이 없습니다. 표 매핑과 선택 데이터, 기입 여부를 확인하세요.');
   const output={};for(const name of ['mimetype',...Array.from(archive.files.keys()).filter(name=>name!=='mimetype')])output[name]=[archive.files.get(name),{level:name==='mimetype'?0:6}];
   const bytes=zipSync(output);
