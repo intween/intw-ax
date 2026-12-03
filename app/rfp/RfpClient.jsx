@@ -246,16 +246,19 @@ function FillTab({ candidates, previous, remember }) {
 }
 
 function TextTab() {
-  const t = useTask(), one = useRef(), a = useRef(), b = useRef();
-  const readText = () => t.run(async s => { const f = new FormData(); if (!one.current.files[0]) throw new Error('파일을 선택하세요.'); f.set('file', one.current.files[0]); return { text: await call('text', f, s) }; });
-  const compare = () => t.run(async s => { const f = new FormData(); if (!a.current.files[0] || !b.current.files[0]) throw new Error('기존본과 개정본을 모두 선택하세요.'); f.set('before', a.current.files[0]); f.set('after', b.current.files[0]); return { cmp: await call('compare', f, s) }; });
-  const pdf = () => t.run(async s => { download(await call('compare-pdf', t.result.cmp, s, { blob: true }), '제안요청서_개정비교.pdf'); return t.result; });
-  const r = t.result;
-  return <><section className="rfp-card"><h2>본문 추출 (HWP · HWPX · PDF)</h2><p className="muted">HWP 5의 본문과 텍스트 PDF를 읽습니다. 보호된 HWP와 스캔 PDF는 열 수 없습니다.</p><div className="rfp-row"><input ref={one} type="file" accept=".hwp,.hwpx,.pdf" aria-label="본문 추출 파일" /><button onClick={readText} disabled={t.busy}>추출</button></div>
+  // 추출과 비교는 각자 상태를 가진다(한쪽 오류가 다른 카드에 뜨지 않도록). 파일을 고르면 바로 실행한다.
+  const x = useTask(), c = useTask(), one = useRef(), a = useRef(), b = useRef();
+  const readText = () => x.run(async s => { const f = new FormData(); if (!one.current.files[0]) throw new Error('파일을 선택하세요.'); f.set('file', one.current.files[0]); return { text: await call('text', f, s) }; });
+  const compare = () => c.run(async s => { const f = new FormData(); if (!a.current.files[0] || !b.current.files[0]) throw new Error('기존본과 개정본을 모두 선택하세요.'); f.set('before', a.current.files[0]); f.set('after', b.current.files[0]); return { cmp: await call('compare', f, s) }; });
+  const autoCompare = () => { if (a.current.files[0] && b.current.files[0] && !c.busy) compare(); };
+  const pdf = () => c.run(async s => { download(await call('compare-pdf', c.result.cmp, s, { blob: true }), '제안요청서_개정비교.pdf'); return c.result; });
+  const r = x.result, k = c.result;
+  return <><section className="rfp-card"><h2>본문 추출 (HWP · HWPX · PDF)</h2><p className="muted">파일을 고르면 바로 본문을 읽습니다. HWP 5의 본문과 텍스트 PDF를 읽으며, 보호된 HWP와 스캔 PDF는 열 수 없습니다.</p><div className="rfp-row"><input ref={one} type="file" accept=".hwp,.hwpx,.pdf" aria-label="본문 추출 파일" onChange={() => one.current.files[0] && readText()} /><button onClick={readText} disabled={x.busy}>다시 추출</button></div>
+    <Status t={x} />
     {r?.text && <><p>{r.text.kind.toUpperCase()} · {r.text.chars.toLocaleString()}자{r.text.truncated ? ' (앞부분만 표시)' : ''}</p><textarea readOnly value={r.text.text} /></>}</section>
-    <section className="rfp-card"><h2>개정 비교</h2><div className="rfp-row"><label>기존본 <input ref={a} type="file" accept=".hwp,.hwpx,.pdf" /></label><label>개정본 <input ref={b} type="file" accept=".hwp,.hwpx,.pdf" /></label><button className="primary" onClick={compare} disabled={t.busy}>비교</button></div>
-    <Status t={t} />
-    {r?.cmp && <><p>변경률 <strong>{r.cmp.change}%</strong> · 추가 {r.cmp.added}줄 · 삭제 {r.cmp.removed}줄</p><div className="rfp-grid"><div><h3>추가</h3><ol>{r.cmp.newLines.map(l => <li key={l}>{l}</li>)}</ol></div><div><h3>삭제</h3><ol>{r.cmp.oldLines.map(l => <li key={l}>{l}</li>)}</ol></div></div><button onClick={pdf} disabled={t.busy}>비교 PDF 내려받기</button></>}</section></>;
+    <section className="rfp-card"><h2>개정 비교</h2><p className="muted">기존본과 개정본을 모두 고르면 자동으로 비교합니다.</p><div className="rfp-row"><label>기존본 <input ref={a} type="file" accept=".hwp,.hwpx,.pdf" onChange={autoCompare} /></label><label>개정본 <input ref={b} type="file" accept=".hwp,.hwpx,.pdf" onChange={autoCompare} /></label><button className="primary" onClick={compare} disabled={c.busy}>다시 비교</button></div>
+    <Status t={c} />
+    {k?.cmp && <><p>변경률 <strong>{k.cmp.change}%</strong> · 추가 {k.cmp.added}줄 · 삭제 {k.cmp.removed}줄</p><div className="rfp-grid"><div><h3>추가</h3><ol>{k.cmp.newLines.map((l, i) => <li key={i}>{l}</li>)}</ol></div><div><h3>삭제</h3><ol>{k.cmp.oldLines.map((l, i) => <li key={i}>{l}</li>)}</ol></div></div><button onClick={pdf} disabled={c.busy}>비교 PDF 내려받기</button></>}</section></>;
 }
 
 function DocsTab() {

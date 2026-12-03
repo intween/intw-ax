@@ -33,7 +33,7 @@ export function createHandler(authenticate, records, checkOrigin) {
     } catch (error) {
       if (error instanceof UserError) return fail(error.status, 'BAD_REQUEST', error.message);
       if (error instanceof SyntaxError) return fail(400, 'BAD_REQUEST', '입력 형식을 확인해 주세요.');
-      if (error instanceof Error && /^[가-힣]/.test(error.message) && error.message.length < 180) {
+      if (error instanceof Error && /[가-힣]/.test(error.message) && error.message.length < 180) {
         return fail(422, 'UNPROCESSABLE', error.message);
       }
       return fail(500, 'INTERNAL', '처리하지 못했습니다. 잠시 후 다시 시도하세요.');
