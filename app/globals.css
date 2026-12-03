@@ -80,3 +80,21 @@
 @media (max-width:660px) { .ax-mail-row { grid-template-columns:1fr; } .portal-logo .ax-brand { gap:6px; } }
 .ax-role-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:12px; }
 .ax-role-grid button[aria-pressed="true"] { border-color:var(--accent); background:#eef4ff; }
+
+.portal-header { position:sticky; top:0; z-index:4; gap:18px; }
+.ax-header-nav { display:flex; flex:1; min-width:0; gap:2px; flex-wrap:nowrap; overflow:auto; border:0; margin:0; padding:4px; }
+.ax-header-nav a { flex-shrink:0; padding:7px 9px; border-radius:6px; font-size:14px; color:var(--muted); }
+.ax-header-nav a:hover,.ax-header-nav a[aria-current] { background:#edf3ff; color:var(--accent); }
+.ax-org label { margin:0; }
+.ax-org input { display:block; margin-top:5px; }
+.ax-org-teams,.ax-org-teams ul { list-style:none; padding-left:0; }
+.ax-org-teams > li { margin:8px 0; border:1px solid var(--line); border-radius:8px; }
+.ax-org-teams button { width:100%; text-align:left; border:0; font-weight:bold; }
+.ax-org-teams button small { float:right; }
+.ax-org-teams ul { margin:0; padding:0 14px 12px 29px; }
+.ax-org-teams ul li { padding:7px 0; border-top:1px solid var(--line); }
+.ax-org-teams ul li span { color:var(--muted); }
+@media (max-width:1050px) {
+  .portal-header { flex-wrap:wrap; justify-content:space-between; gap:6px; }
+  .ax-header-nav { order:3; flex-basis:100%; }
+}

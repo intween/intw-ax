@@ -37,12 +37,31 @@ export function BackLink() {
   }}>← 뒤로</Link>;
 }
 
-export default function WorkspaceShell({ role, title, description, back = false, signout = false, children }) {
+const links = [
+  ['home', '/', '홈'],
+  ['people', '/?view=people', '명부'],
+  ['performance', '/?view=performance', '실적'],
+  ['organization', '/organization', '조직도'],
+  ['rfp', '/rfp', '제안서 도구'],
+  ['mail', '/mail', '증명서 메일', true],
+  ['profile', '/?view=profile', '프로필'],
+  ['access', '/?view=access', '설정', true],
+];
+
+export default function WorkspaceShell({ role, active, owner = false, onSection, title, description, back = false, signout = false, children }) {
   return <div className="portal">
     <a className="skip" href="#portal-main">본문으로 이동</a>
     <header className="portal-header">
       <Link href="/" className="portal-logo"><img src="/intween-logo.png" alt="" width="38" height="38" />
-        <span className="ax-brand"><strong>INTWEEN</strong><small>제안요청서 AX</small></span></Link>
+        <span className="ax-brand"><strong>인트윈 기획실</strong></span></Link>
+      {active && <nav className="ax-header-nav" aria-label="업무 메뉴">
+        {links.filter(([, , , restricted]) => !restricted || owner).map(([id, url, label]) =>
+          <Link key={id} href={url} aria-current={active === id ? 'page' : undefined}
+            onNavigate={onSection && !['organization', 'rfp', 'mail'].includes(id) ? event => {
+              event.preventDefault();
+              onSection(id);
+            } : undefined}>{label}</Link>)}
+      </nav>}
       <div className="portal-actions">{role && <span className="portal-role">{role}</span>}
         {signout && <form method="post" action="/auth/logout"><button>로그아웃</button></form>}
       </div>

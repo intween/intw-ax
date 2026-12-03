@@ -322,6 +322,7 @@ function Access({ session }) {
 const workspaceActions = [
   ['people', '통합명부', '상근·비상근과 재직 상태를 관리하고 엑셀로 업데이트합니다.'],
   ['performance', '수행실적', '수행실적과 증빙 발급 상태를 관리합니다.'],
+  ['/organization', '조직도', '부서별 재직 인력을 펼쳐 보고 이름이나 직위로 검색합니다.'],
   ['/rfp?tool=fill', '제안서 서식 자동작성', 'HWPX 서식에 인력과 실적을 반영합니다.'],
   ['/rfp?tool=text', 'RFP 본문·개정 비교', '요청서 본문을 읽고 개정 전후를 비교합니다.'],
   ['/rfp?tool=rec', '실적·참여인력 추천', '과업에 맞는 실적과 참여인력으로 조직도 초안을 만듭니다.'],
@@ -343,16 +344,11 @@ export default function Portal({ authError, initialSession, initialView }) {
   const tab = ['people', 'performance', 'profile', ...(owner ? ['access'] : [])].includes(section) ? section : 'home';
   const actions = workspaceActions.filter(([, , , access]) => !access || (access === 'manage' ? session?.manage : owner));
 
-  return <WorkspaceShell role={active ? roleLabels[session.role] : null} signout={session && session.role !== 'signed_out'}>
+  return <WorkspaceShell active={active ? tab : null} owner={owner} onSection={select}
+    role={active ? roleLabels[session.role] : null} signout={session && session.role !== 'signed_out'}>
     <Feedback {...status} />
     {authError && <p className="portal-error" role="alert">{authError}</p>}
     {active ? <>
-      <nav aria-label="업무 메뉴" className="portal-nav">
-        {[['home', '홈'], ['people', '통합명부'], ['performance', '수행실적'], ['profile', '내 프로필'], ...(owner ? [['access', '설정']] : [])]
-          .map(([id, label]) => <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => select(id)}>{label}</button>)}
-        <Link href="/rfp">제안서 도구</Link>
-        {owner && <Link href="/mail">증명서 메일</Link>}
-      </nav>
       {tab === 'home' ? <>
         <section className="ax-hero"><h1>제안 업무 홈</h1><p>제안서 작성부터 인력·실적 관리, 증명서 발송까지.</p></section>
         <div className="ax-grid">{actions.map(([id, label, description]) => {
@@ -367,7 +363,7 @@ export default function Portal({ authError, initialSession, initialView }) {
         {tab === 'access' && owner && <Access session={session} />}
       </>}
     </> : session && <section className="portal-card portal-signin">
-      <h1>{session.role === 'pending' ? '관리자 승인 대기' : session.role === 'unverified' ? '이메일 확인이 필요합니다' : '인트윈 업무 포털'}</h1>
+      <h1>{session.role === 'pending' ? '관리자 승인 대기' : session.role === 'unverified' ? '이메일 확인이 필요합니다' : '인트윈 기획실'}</h1>
       {session.role === 'pending' && <><p>Owner가 요청을 승인하면 업무 메뉴에 접근할 수 있습니다.</p><button onClick={refresh} disabled={Boolean(status.busy)}>승인 상태 확인</button></>}
       {session.role === 'unverified' && <p>이메일 확인을 마친 Google 계정으로 다시 로그인해 주세요.</p>}
       {session.role === 'signed_out' && <>
