@@ -78,3 +78,5 @@
 .ax-mail-row input,.ax-mail-label input { display:block; width:100%; }
 .ax-mail-summary { white-space:pre-wrap; overflow-wrap:anywhere; background:#f4f7fb; padding:16px; border:1px solid var(--line); border-radius:9px; }
 @media (max-width:660px) { .ax-mail-row { grid-template-columns:1fr; } .portal-logo .ax-brand { gap:6px; } }
+.ax-role-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:12px; }
+.ax-role-grid button[aria-pressed="true"] { border-color:var(--accent); background:#eef4ff; }

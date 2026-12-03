@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 
 const migration = await readFile(new URL('../../supabase/migrations/20261202093525_p2_portal.sql', import.meta.url), 'utf8');
+const roleMigration = await readFile(new URL('../../supabase/migrations/20261203012606_p2_workspace_roles.sql', import.meta.url), 'utf8');
 const identities = [
   { email: 'owner@example.test', role: 'owner' },
   { email: 'p2-synthetic-employee-001@intw.co.kr', role: 'editor' },
@@ -37,6 +38,7 @@ test('Google verification, tenancy, owner grants and atomic import at the databa
     grant select on public.ax_staff to authenticated;
   `);
   await db.exec(migration);
+  await db.exec(roleMigration);
   for (const { id, session, email, verified = true } of identities) {
     await db.query('insert into auth.users values ($1, $2, now(), null)', [id, email]);
     await db.query('insert into auth.sessions values ($1, $2, null)', [session, id]);
@@ -108,4 +110,23 @@ test('Google verification, tenancy, owner grants and atomic import at the databa
   await grant(editor, null);
   assert.equal(await assume(editor), 'editor');
   assert.equal(await assume({ ...editor, session: lookalike.session }), 'unverified');
+
+  const change = (who, role) => db.query('select public.p2_set_workspace_role($1, $2)', [who.email, role]);
+  const list = (role) => db.query('select email from public.p2_list_workspace_roles($1, 0)', [role]);
+  await assume(owner);
+  await assert.rejects(change(owner, 'member'), { code: '22023' });
+  await change(editor, 'member');
+  assert.deepEqual((await list('member')).rows.map(({ email }) => email), [external.email, editor.email].sort());
+  assert.equal(await assume(editor), 'member');
+  assert.deepEqual(await ids('p2_people', 'employee_id'), ['E1']);
+  await assert.rejects(list('owner'), { code: '42501' });
+  await assert.rejects(change(other, 'owner'), { code: '42501' });
+  await assume(owner);
+  await change(editor, 'pending');
+  assert.equal(await assume(editor), 'pending');
+  assert.deepEqual(await ids('p2_people', 'employee_id'), []);
+  await assume(owner);
+  await change(other, 'owner');
+  assert.equal(await assume(other), 'owner');
+  assert.deepEqual(await ids('p2_people', 'employee_id'), ['E1', 'E2', 'E3']);
 });
