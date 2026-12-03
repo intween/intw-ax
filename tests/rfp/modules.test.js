@@ -103,7 +103,7 @@ test('service: 업로드 → 분석 → 채우기 → 검증 실패 시 다운�
   const r = await actions.fill(f2, { staff: [{ id: 's1', name: '합성 인력', position: '합성 직위' }], performance: [] }); assert.equal(r.downloadBlocked, false); assert.ok(r.dataBase64);
   assert.match(strFromU8(readHwpxArchive(Buffer.from(r.dataBase64, 'base64')).files.get('Contents/section0.xml')), /합성 인력/);
   const f3 = new FormData(); f3.set('file', file(archive([table([['직위', '경력'], [null, null]])]), '서식.hwpx')); f3.set('staff', JSON.stringify([{ id: 's1', name: '합성', position: 'x' }]));
-  const blocked = await actions.fill(f3, { staff: [{ id: 's1', name: '합성', position: 'x' }], performance: [] }); assert.equal(blocked.downloadBlocked, true); assert.equal(blocked.dataBase64, null);
+  const blocked = await actions.fill(f3, { staff: [{ id: 's1', name: '합성', position: 'x' }], performance: [] }); assert.equal(blocked.downloadBlocked, false, '빠진 인력이 있어도 파일은 내준다'); assert.ok(blocked.dataBase64); assert.match(blocked.report.warnings[0], /넣지 못한 인력: 합성/);
   const f4 = new FormData(); f4.set('file', file(src, '서식.hwpx')); f4.set('preview', '1'); f4.set('staff', JSON.stringify([{ id: 's1', name: '합성' }]));
   assert.equal((await actions.fill(f4, { staff: [{ id: 's1', name: '합성' }], performance: [] })).dataBase64, null);
   const c = new FormData(); c.set('before', file(docx('같은 줄', '삭제될 줄'), 'a.hwpx')); c.set('after', file(docx('같은 줄', '추가된 줄'), 'b.hwpx'));

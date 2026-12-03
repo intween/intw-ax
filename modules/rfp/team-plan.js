@@ -40,7 +40,27 @@ function mainWorkFor(person, performance) {
   return shortWorks(performance.filter(p => !since || Number(p.year) >= since).slice(0, 2).map(p => p.taskName));
 }
 
-export function ruleTeamPlan(staff, performance = [], { unitSlots = 0 } = {}) {
+/**
+ * 부문이 서식 조직도 칸보다 많으면 가장 작은 부문을 그다음 작은 부문과 합쳐 칸 수에 맞춘다.
+ * 합친 부문 이름은 '디자인·콘텐츠 부문'처럼 잇고, 책임자는 직위가 높은 쪽.
+ */
+export function fitDivisions(divisions, unitSlots, positionOf = () => '') {
+  const list = divisions.map(d => ({ ...d, memberIds: [...(d.memberIds || [])] }));
+  const base = name => String(name).replace(/\s*(부문|분야|팀|파트)$/, '').trim();
+  while (unitSlots > 0 && list.length > unitSlots) {
+    const order = list.map((d, i) => [d.memberIds.length, i]).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    const small = list[order[0][1]], into = list[order[1][1]];
+    const joined = `${base(into.name)}·${base(small.name)}`;
+    into.name = joined.length <= 14 ? `${joined} 부문` : into.name;
+    into.memberIds.push(...small.memberIds.filter(id => !into.memberIds.includes(id)));
+    if (rankOf(positionOf(small.leadId)) < rankOf(positionOf(into.leadId))) into.leadId = small.leadId;
+    into.memberIds.sort((a, b) => (a === into.leadId ? -1 : b === into.leadId ? 1 : 0));
+    list.splice(list.indexOf(small), 1);
+  }
+  return list;
+}
+
+export function ruleTeamPlan(staff, performance = [], { unitSlots = 0, unitNames = [] } = {}) {
   const people = staff.filter(p => p && p.id && p.name);
   const ceo = people.find(p => /대표/.test(p.position || ''));
   // PM은 대표가 아닌 상근 인력 중 직위가 가장 높은 사람. 비상근은 상근이 없을 때만.
@@ -63,11 +83,29 @@ export function ruleTeamPlan(staff, performance = [], { unitSlots = 0 } = {}) {
     groups.set(spare.shift(), [moved]);
   }
   for (const [name, list] of groups) for (const p of list) unitName.set(p, name);
+  // 서식 조직도에 부문 이름이 적혀 있으면(예: '(디자인) 분야 책임자') 그 이름·순서를 따른다. 맞는 부문이 없으면 큰 부문부터 배정.
+  const fixed = new Map();
+  if (unitNames.some(Boolean) && groups.size) {
+    const pool = [...groups].sort((a, b) => b[1].length - a[1].length), ordered = [];
+    for (const name of unitNames.slice(0, Math.max(1, unitSlots || unitNames.length))) {
+      if (!pool.length) break;
+      let i = name ? pool.findIndex(([unit]) => name.includes(unit) || UNITS.find(([, n]) => n === unit)?.[0].test(name)) : -1;
+      if (i < 0) i = 0;
+      const [unit, list] = pool.splice(i, 1)[0];
+      ordered.push([name || unit, list]);
+      if (name) fixed.set(name, unit);
+    }
+    for (const [, list] of pool) ordered.at(-1)[1].push(...list);
+    groups.clear();
+    for (const [name, list] of ordered) groups.set(name, list);
+  }
   const roleOf = p => UNITS.find(([, name]) => name === unitName.get(p))?.[2] || unitOf(p)[2];
-  const divisions = [...groups].map(([name, list]) => {
+  const divisionName = name => (fixed.has(name) || /(부문|분야|팀|파트)$/.test(name) ? name : `${name} 부문`);
+  const byId = new Map(people.map(p => [p.id, p]));
+  const divisions = fitDivisions([...groups].map(([name, list]) => {
     const sorted = list.sort((a, b) => rankOf(a.position) - rankOf(b.position));
-    return { name: `${name} 부문`, leadId: sorted[0].id, memberIds: sorted.map(p => p.id) };
-  });
+    return { name: divisionName(name), leadId: sorted[0].id, memberIds: sorted.map(p => p.id) };
+  }), unitSlots, id => byId.get(id)?.position);
   const members = Object.fromEntries(people.map(p => [p.id, {
     role: p === lead ? '총괄(PM)' : p === ceo ? '사업 자문' : roleOf(p),
     assignment: p.workType === '비상근' ? '참여' : '전담',
@@ -81,7 +119,8 @@ export function applyTeamPlan(staff, plan, { now = new Date() } = {}) {
   const order = p => (p.id === plan.leadId ? -2 : p.id === plan.ceoId ? -1 : rankOf(p.position));
   return [...staff].sort((a, b) => order(a) - order(b)).map(p => {
     const m = plan.members?.[p.id] || {};
-    return { ...p, company: COMPANY_NAME, role: m.role || p.role, assignment: m.assignment, mainWork: m.mainWork || undefined, tenureText: tenureText(p.hiredOn, now) };
+    const division = p.id === plan.leadId ? '사업 총괄' : p.id === plan.ceoId ? '경영 총괄' : (plan.divisions || []).find(d => d.leadId === p.id || (d.memberIds || []).includes(p.id))?.name;
+    return { ...p, company: COMPANY_NAME, division, role: m.role || p.role, assignment: m.assignment, mainWork: m.mainWork || undefined, tenureText: tenureText(p.hiredOn, now) };
   });
 }
 

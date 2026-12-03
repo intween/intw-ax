@@ -84,7 +84,8 @@ test("org chart placeholders: PM under 사업책임자, generic 부문 labels re
   assert.ok(!got.flat().some(isPlaceholderText));
   const one = { ...plan, divisions: plan.divisions.slice(0, 1) };
   const partial = fillHwpx(bytes, { staff: applyTeamPlan(staff, one, { now: NOW }), team: one });
-  assert.ok(partial.report.warnings.some(w => /직위, 성명.*1개/.test(w)));
+  assert.ok(partial.report.warnings.some(w => /조직도 칸 1개는 맡을 인원이 없어 비워/.test(w)));
+  assert.ok(!rows(analyzeHwpx(partial.bytes).tables[0]).flat().some(isPlaceholderText), '남은 자리표시는 지운다');
   assert.throws(() => fillHwpx(bytes, { staff: applyTeamPlan(staff, plan, { now: NOW }) }), /빈 칸/, "작성안이 없으면 조직도는 건드리지 않는다");
 });
 

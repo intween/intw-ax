@@ -7,7 +7,7 @@ import { suggestedSelection } from '../../modules/rfp/form-suggestions';
 import { useDisplay } from '../../lib/use-display';
 
 /** 실제 진행률: 업로드 바이트(XHR upload.onprogress) → 서버 처리(응답 대기) → 완료. */
-function call(action, body, onState, { blob = false } = {}) {
+function call(action, body, onState, { blob = false, eta = null } = {}) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/rfp/${action}`);
@@ -15,7 +15,7 @@ function call(action, body, onState, { blob = false } = {}) {
     const isForm = body instanceof FormData;
     if (!isForm) xhr.setRequestHeader('content-type', 'application/json');
     xhr.upload.onprogress = e => e.lengthComputable && onState({ phase: '업로드 중', pct: Math.round((e.loaded / e.total) * 100) });
-    xhr.upload.onload = () => onState({ phase: '서버에서 처리 중', pct: null });
+    xhr.upload.onload = () => onState({ phase: eta ? `서버에서 처리 중 · 예상 약 ${eta}초` : '서버에서 처리 중', pct: null });
     xhr.onerror = () => { onState(null); reject(new Error('네트워크 오류가 발생했습니다.')); };
     xhr.onload = async () => {
       onState(null);
@@ -32,9 +32,18 @@ function download(blobOrB64, name, type) {
   const blob = typeof blobOrB64 === 'string' ? new Blob([Uint8Array.from(atob(blobOrB64), c => c.charCodeAt(0))], { type }) : blobOrB64;
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
+/** 진행 막대. 작업이 이어지는 동안 경과 시간을 함께 보인다(예상 시간은 phase 문구에 담는다). */
 function Progress({ state }) {
+  const active = !!state, [started, setStarted] = useState(0), [now, setNow] = useState(0);
+  useEffect(() => {
+    if (!active) { setStarted(0); return undefined; }
+    const t0 = Date.now(); setStarted(t0); setNow(t0);
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [active]);
   if (!state) return null;
-  return <div role="status" aria-live="polite"><div className={`rfp-bar ${state.pct == null ? 'indet' : ''}`}><i style={{ width: `${state.pct ?? 35}%` }} /></div><small className="muted">{state.phase}{state.pct != null ? ` ${state.pct}%` : ''}</small></div>;
+  const elapsed = started ? Math.max(0, Math.round((now - started) / 1000)) : 0;
+  return <div role="status" aria-live="polite"><div className={`rfp-bar ${state.pct == null ? 'indet' : ''}`}><i style={{ width: `${state.pct ?? 35}%` }} /></div><small className="muted">{state.phase}{state.pct != null ? ` ${state.pct}%` : ''}{elapsed >= 2 ? ` · 경과 ${elapsed}초` : ''}</small></div>;
 }
 function useTask() {
   const [state, setState] = useState(null), [error, setError] = useState(''), [result, setResult] = useState(null);
@@ -137,7 +146,7 @@ function FillTab({ candidates, previous, remember }) {
   const open = () => setup.run(async progress => {
     const doc = /\.hwp$/i.test(source.name) ? await convertLegacyHwp(source, progress) : source;
     setTemplate(doc);
-    const result = await call('analyze', prepareForm(withServerSize(doc)), progress);
+    const result = await call('analyze', prepareForm(withServerSize(doc)), progress, { eta: 10 });
     setAnalysis(result);
     remember({ source, template: doc, analysis: result });
     return result;
@@ -164,7 +173,9 @@ function FillTab({ candidates, previous, remember }) {
       ...(apply.result?.plan ? { plan: JSON.stringify(apply.result.plan) } : {}),
       ...(preview ? { preview: '1' } : {}), ...(mapping.trim() ? { mappings: mapping } : {}),
     });
-    const result = await call('fill', form, progress);
+    // 예상 시간: Claude 작성안을 새로 만들 때 약 40초, 규칙 작성안·재사용이면 약 8초(PDF는 쪽당 1초 정도 더).
+    const eta = (!apply.result?.plan && staff.length && analysis?.aiPlan ? 40 : 8) + (format === 'pdf' && !preview ? 20 : 0);
+    const result = await call('fill', form, progress, { eta });
     if (!preview && result.dataBase64) {
       if (format === 'pdf') {
         const bytes = Uint8Array.from(atob(result.dataBase64), c => c.charCodeAt(0));

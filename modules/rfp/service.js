@@ -1,5 +1,5 @@
 /** API 라우트가 호출하는 액션 모음. 요청 파싱·검증·응답 형태를 한곳에 둔다(테스트 가능). */
-import { analyzeHwpx, fillHwpx, orgUnitSlots } from './hwpx.js';
+import { analyzeHwpx, fillHwpx, orgLayout } from './hwpx.js';
 import { extractSubmissionRequirements } from './requirements.js';
 import { extractText } from './text.js';
 import { compareTexts } from './compare.js';
@@ -34,23 +34,23 @@ export const actions = {
     const analysis = analyzeHwpx(bytes, { fileName: name });
     const requirements = extractSubmissionRequirements(bytes, { fileName: name });
     const { text } = await extractText(name, bytes);
-    return { analysis, requirements, recommendationText: text.slice(0, 10000) };
+    return { analysis, requirements, recommendationText: text.slice(0, 10000), aiPlan: aiPlanEnabled() };
   },
   async fill(form, { staff, performance, pool = [] }) {
     const { name, bytes } = await fileBytes(form, 'file');
     // 작성안: 검증 단계에서 만든 것을 다시 받으면 그대로 쓰고(같은 결과), 없으면 규칙 → Claude 순으로 만든다.
     let plan = sanitizeTeamPlan(json(form, 'plan', null), staff);
     if (!plan) {
-      const unitSlots = orgUnitSlots(bytes, { fileName: name });
+      const { unitSlots, unitNames } = orgLayout(bytes, { fileName: name });
       const { text } = staff.length ? await extractText(name, bytes) : { text: '' };
       // 사람별 주요 실적 후보: 회사 실적 중 이 제안요청서와 비슷한 순(없으면 선택한 실적).
       const similar = pool.length ? recommendForRfp({ name, body: text, performances: pool, staff: [] }).matches : [];
       const byId = new Map(pool.map(p => [p.id, p]));
       const works = similar.length ? similar.map(m => byId.get(m.id) || m).slice(0, 12) : performance;
-      plan = ruleTeamPlan(staff, works, { unitSlots });
+      plan = ruleTeamPlan(staff, works, { unitSlots, unitNames });
       if (staff.length && aiPlanEnabled() && form.get('ai') !== '0') {
         try {
-          plan = await aiTeamPlan({ rfpText: text, staff, performance: works, base: plan, unitSlots });
+          plan = await aiTeamPlan({ rfpText: text, staff, performance: works, base: plan, unitSlots, unitNames });
         } catch {
           plan.notes = [...plan.notes, 'AI 작성안을 만들지 못해 규칙 기반 작성안을 썼습니다.'];
         }
@@ -59,8 +59,10 @@ export const actions = {
     const out = fillHwpx(bytes, { fileName: name, mappings: json(form, 'mappings', undefined), staff: applyTeamPlan(staff, plan), performance, team: plan });
     const { verification, ...rest } = out.report;
     const summary = { ...rest, verification: { matchedStaffIds: verification.matchedStaffIds, matchedPerformanceIds: verification.matchedPerformanceIds, missingStaffIds: verification.missingStaffIds, missingPerformanceIds: verification.missingPerformanceIds, checkedCells: verification.checkedCells, missingFields: verification.missingFields } };
-    const blocked = verification.missingStaffIds.length + verification.missingPerformanceIds.length > 0;
-    return { fileName: out.fileName, report: summary, plan, downloadBlocked: blocked, dataBase64: blocked || form.get('preview') === '1' ? null : b64(out.bytes) };
+    // 일부 인력·실적이 서식에 다 들어가지 않아도 파일은 내준다. 빠진 사람은 경고로 알린다.
+    const missing = staff.filter(p => verification.missingStaffIds.includes(String(p.id))).map(p => p.name).filter(Boolean);
+    if (missing.length) summary.warnings = [`서식에 자리가 없어 넣지 못한 인력: ${missing.slice(0, 10).join(', ')}${missing.length > 10 ? ` 외 ${missing.length - 10}명` : ''}. 한컴에서 행을 추가해 주세요.`, ...summary.warnings];
+    return { fileName: out.fileName, report: summary, plan, downloadBlocked: false, dataBase64: form.get('preview') === '1' ? null : b64(out.bytes) };
   },
   async text(form) {
     const { name, bytes } = await fileBytes(form, 'file');

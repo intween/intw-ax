@@ -4,7 +4,7 @@
  * Claude에는 이름·이메일·생년월일 같은 개인 값을 보내지 않는다. 사람은 S1, S2… 번호와 직위·부서·근무형태·재직기간·학위·전공만 보낸다.
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { shortWorks, tenureText } from './team-plan.js';
+import { fitDivisions, shortWorks, tenureText } from './team-plan.js';
 
 export const AI_MODEL = 'claude-opus-5-5';
 export const aiPlanEnabled = (env = process.env) => Boolean(env.ANTHROPIC_API_KEY);
@@ -32,7 +32,7 @@ const SCHEMA = {
 };
 
 /** 규칙 작성안(base)을 Claude 작성안으로 바꾼다. 응답을 검증하지 못하면 예외를 던진다. */
-export async function aiTeamPlan({ rfpText, staff, performance, base, unitSlots = 0 }, { client, env = process.env, now = new Date() } = {}) {
+export async function aiTeamPlan({ rfpText, staff, performance, base, unitSlots = 0, unitNames = [] }, { client, env = process.env, now = new Date() } = {}) {
   if (!client && !aiPlanEnabled(env)) throw Object.assign(new Error('AI 작성 도우미가 꺼져 있습니다.'), { code: 'AI_DISABLED' });
   const anthropic = client || new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: 90_000, maxRetries: 1 });
   const people = staff.map((p, i) => ({ ref: `S${i + 1}`, position: p.position || '', department: p.department || '', work_type: p.workType || '',
@@ -45,7 +45,7 @@ export async function aiTeamPlan({ rfpText, staff, performance, base, unitSlots 
     fallbacks: 'default',
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
     system: SYSTEM,
-    messages: [{ role: 'user', content: `<rfp>\n${String(rfpText || '')}\n</rfp>\n<people>${JSON.stringify(people)}</people>\n<performance>${JSON.stringify(works)}</performance>${unitSlots ? `\n서식의 조직도에는 사업책임자 아래 부문 칸이 ${unitSlots}개 있습니다. 인원이 되면 부문을 ${unitSlots}개로 맞추세요.` : ''}` }],
+    messages: [{ role: 'user', content: `<rfp>\n${String(rfpText || '')}\n</rfp>\n<people>${JSON.stringify(people)}</people>\n<performance>${JSON.stringify(works)}</performance>${unitSlots ? `\n서식의 조직도에는 사업책임자 아래 부문 칸이 ${unitSlots}개 있습니다. 인원이 되면 부문을 ${unitSlots}개로 맞추세요.` : ''}${unitNames.some(Boolean) ? `\n조직도 부문 칸에 이미 적힌 이름(왼쪽부터): ${unitNames.map(n => n || '(빈칸)').join(', ')}. 적힌 이름은 그대로 쓰고 같은 순서로 두세요.` : ''}` }],
   });
   if (response.stop_reason === 'refusal') throw new Error('AI가 이 요청을 처리하지 않았습니다.');
   if (response.stop_reason === 'max_tokens') throw new Error('AI 응답이 길이 제한에 걸렸습니다.');
@@ -61,7 +61,10 @@ export async function aiTeamPlan({ rfpText, staff, performance, base, unitSlots 
     const picked = (p.main_work || []).map(workOf).filter(Boolean).slice(0, 2).map(w => w.taskName);
     members[id] = { role: String(p.role || '').slice(0, 20) || base.members[id]?.role, assignment: p.assignment === '참여' ? '참여' : '전담', mainWork: shortWorks(picked) || base.members[id]?.mainWork };
   }
-  const divisions = (out.divisions || []).slice(0, 6).map(d => ({ name: `${String(d.name || '').replace(/\s*부문$/, '').slice(0, 20)} 부문`, leadId: idOf(d.lead), memberIds: (d.members || []).map(idOf).filter(Boolean) }))
+  const fixedNames = new Set(unitNames.filter(Boolean));
+  const divisionName = raw => { const n = String(raw || '').trim().slice(0, 20); return fixedNames.has(n) || /(부문|분야|팀|파트)$/.test(n) ? n : `${n} 부문`; };
+  const divisions = (out.divisions || []).slice(0, 6).map(d => ({ name: divisionName(d.name), leadId: idOf(d.lead), memberIds: (d.members || []).map(idOf).filter(Boolean) }))
     .filter(d => d.leadId && d.name.trim() !== '부문');
-  return { ...base, source: 'ai', leadId, divisions: divisions.length ? divisions : base.divisions, members, notes: (out.notes || []).map(n => String(n).slice(0, 200)).slice(0, 5) };
+  const positionOf = id => staff.find(p => p.id === id)?.position;
+  return { ...base, source: 'ai', leadId, divisions: divisions.length ? fitDivisions(divisions, unitSlots, positionOf) : base.divisions, members, notes: (out.notes || []).map(n => String(n).slice(0, 200)).slice(0, 5) };
 }

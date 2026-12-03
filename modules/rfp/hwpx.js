@@ -11,12 +11,12 @@ import { inflateSync, strFromU8, strToU8, zipSync } from 'fflate';
 const HP = 'http://www.hancom.co.kr/hwpml/2011/paragraph';
 const SECTION_RE = /^Contents\/section\d+\.xml$/;
 export const HWPX_LIMITS = Object.freeze({ fileBytes: 10 * 1024 * 1024, expandedBytes: 40 * 1024 * 1024, entryBytes: 12 * 1024 * 1024, entries: 1024, tables: 500, cells: 30000, ratio: 200 });
-const STAFF_FIELDS = [['_index','연번'],['assignment','구분(전담·참여)'],['company','업체명'],['name','성명'],['department','부서'],['position','직위'],['employmentType','고용형태'],['education','학력 (학교·전공·학위)'],['educationMajorDegree','전공(학위)'],['educationSchool','최종학교'],['educationMajor','전공'],['educationDegree','학위'],['educationGraduationYear','졸업연도'],['careerYears','검증된 경력'],['employmentTenure','입사 후 근속'],['joinDate','입사일'],['role','담당업무'],['mainWork','주요 수행실적']];
+const STAFF_FIELDS = [['_index','연번'],['assignment','구분(전담·참여)'],['division','부문·분야'],['company','업체명'],['companyPosition','소속(직위)'],['name','성명'],['department','부서'],['position','직위'],['employmentType','고용형태'],['education','학력 (학교·전공·학위)'],['educationMajorDegree','전공(학위)'],['educationSchool','최종학교'],['educationMajor','전공'],['educationDegree','학위'],['educationGraduationYear','졸업연도'],['careerYears','검증된 경력'],['employmentTenure','입사 후 근속'],['joinDate','입사일'],['role','담당업무'],['mainWork','주요 수행실적']];
 const PERF_FIELDS = [['_index','연번'],['taskName','사업·과업명'],['client','발주처'],['amount','계약금액'],['period','수행기간'],['startDate','시작일'],['endDate','종료일'],['description','수행내용'],['year','수행연도'],['share','참여지분'],['field','분야'],['evidenceVerified','증빙 확인']];
 export const HWPX_FIELDS = Object.freeze({ staff: STAFF_FIELDS.map(([value,label])=>({value,label})), performance: PERF_FIELDS.map(([value,label])=>({value,label})) });
 const ALIASES = {
   staff: {
-    _index:['연번','번호','순번','no'], assignment:['구분','전담여부','전담구분','참여구분'], company:['업체명','회사명','소속기관','소속회사','업체','기관명','참여업체'], name:['성명','이름','참여자명','인력명','참여인력'], department:['소속','부서','소속부서','근무처'], position:['직위','직급','직책'], employmentType:['고용형태','근무형태','상근여부'], education:['최종학력','학력','학력사항'], educationMajorDegree:['최종학력전공학위','전공학위','전공및학위','학위전공'], educationSchool:['출신학교','학교','최종학교'], educationMajor:['전공','학과','전공분야'], educationDegree:['학위'], educationGraduationYear:['졸업연도','졸업년도'], careerYears:['경력','경력기간','총경력','실무경력','경력년수','경력연수','근무경력','해당분야근무경력','경력사항'], employmentTenure:['근속기간','재직기간','근속연수'], joinDate:['입사일','입사년월일','입사일자'], role:['담당업무','역할','참여분야','담당분야','수행업무','업무','본사업참여임무','참여임무'], mainWork:['주요용역수행실적','주요수행실적','주요경력','참여실적','주요실적','주요참여실적','유사용역수행실적'],
+    _index:['연번','번호','순번','no'], assignment:['구분','전담여부','전담구분','참여구분'], division:['부문','분야','참여부문','담당부문','소속부문'], company:['업체명','회사명','소속기관','소속회사','소속사','업체','기관명','참여업체'], companyPosition:['소속직위','소속및직위','소속직급','소속직책'], name:['성명','이름','참여자명','인력명','참여인력'], department:['소속','부서','소속부서','근무처'], position:['직위','직급','직책'], employmentType:['고용형태','근무형태','상근여부'], education:['최종학력','학력','학력사항'], educationMajorDegree:['최종학력전공학위','전공학위','전공및학위','학위전공'], educationSchool:['출신학교','학교','최종학교'], educationMajor:['전공','학과','전공분야'], educationDegree:['학위'], educationGraduationYear:['졸업연도','졸업년도'], careerYears:['경력','경력기간','총경력','실무경력','경력년수','경력연수','근무경력','해당분야근무경력','경력사항','총근무경력','총경력기간'], employmentTenure:['근속기간','재직기간','근속연수'], joinDate:['입사일','입사년월일','입사일자'], role:['담당업무','역할','참여분야','담당분야','수행업무','업무','본사업참여임무','참여임무'], mainWork:['주요업무수행능력','주요업무경력','주요용역수행실적','주요수행실적','주요경력','참여실적','주요실적','주요참여실적','유사용역수행실적'],
   },
   performance: {
     _index:['연번','번호','순번','no'], taskName:['과업명','사업명','용역명','계약건명','실적명','사업내용','용역과업명'], client:['발주처','발주기관','수요기관','계약기관','발주자','주관기관'], amount:['계약금액','계약액','사업비','용역비','금액','수행금액'], period:['계약기간','수행기간','용역기간','사업기간','이행기간'], startDate:['착수일','시작일','계약일자','계약일'], endDate:['완료일','종료일','준공일'], description:['용역개요','사업개요','주요내용','과업개요','수행내용','비고'], year:['수행연도','사업연도','연도'], share:['지분율','참여지분','분담비율'], field:['분야','사업분야'], evidenceVerified:['증빙확인','증빙여부'],
@@ -109,30 +109,141 @@ function matchField(text,kind){
   if(isForbiddenHwpxLabel(text))return null;
   const label=normalizeLabel(text);if(!label)return null;
   if(aliasMaps[kind][label])return aliasMaps[kind][label];
-  if(label.length>24)return null;
-  return prefixAliases[kind].find(([alias])=>label.startsWith(alias)&&label.length-alias.length<=8)?.[1]||null;
+  if(label.length>24||/^(?:타기관|타사업|기타)/.test(label))return null;
+  return prefixAliases[kind].find(([alias])=>label.startsWith(alias)&&label.length-alias.length<=8)?.[1]
+    ||(label.length<=16?prefixAliases[kind].find(([alias])=>alias.length>=4&&label.includes(alias))?.[1]:null)
+    ||(kind==='staff'&&label.length<=24&&/^(?:참여|담당)?(?:분야|부문)별/.test(label)?'division':null)||null;
 }
-// 조직도 같은 '직위, 성명' 자리표시 칸. 제목 칸('성명')과 구분하려고 직위·성명이 함께 있는 문구만 본다.
-const PLACEHOLDER=/^(?:\(?(?:직위|직급|직책)[,·/]?(?:성명|이름)\)?|\(?(?:성명|이름)[,·/]?(?:직위|직급|직책)\)?|[○o◯]{3}|홍길동)$/;
-export const isPlaceholderText=value=>PLACEHOLDER.test(String(value??'').replace(/[\s]/g,'').toLowerCase());
-const GENERIC_UNIT=/^(?:[○o◯0]*)?(?:부문|분야|팀|파트|조직|부서|담당|본부)\d*$/;
-const LEAD_LABEL=/책임자|총괄|pm|사업관리|프로젝트관리/i;
+// ───── 조직도 ─────
+// 자리표시: '직위, 성명' '소속, 성명, 직책' '성명, 직위, 경력' '(총 책임자명)' '○○○'처럼 성명이 든 짧은 문구.
+const PH_WORD=/^(?:성명|이름|직위|직급|직책|소속|부서|경력|(?:부[분문]별|분야별|팀별)?(?:총?책임자명|담당자명|실무자명|참여자명|구성원명))$/;
+/** '(부분별 실무자명)'처럼 구성원 여러 명을 적는 자리. */
+const LIST_WORD=/(?:실무자|담당자|구성원|참여자)명$/;
+function placeholderParts(value){
+  const raw=String(value??'').replace(/\s+/g,' ').trim();if(!raw||raw.length>30)return null;
+  const inner=raw.replace(/^[(（]\s*(.*?)\s*[)）]$/,'$1').trim(),wrapped=inner!==raw,joined=inner.replace(/\s/g,'');
+  if(/^[○o◯]{3}$/i.test(joined))return ['성명'];
+  const parts=/[,·/、]/.test(inner)?inner.split(/\s*[,·/、]\s*/).map(p=>p.replace(/\s/g,'')).filter(Boolean):PH_WORD.test(joined)?[joined]:inner.split(' ');
+  if(!parts.length||parts.length>4||!parts.every(p=>PH_WORD.test(p))||!parts.some(p=>/성명|이름|명$/.test(p)))return null;
+  // 한 단어('성명'·'담당자명')는 서식 라벨이다. '(성명)'·'(총 책임자명)'처럼 괄호로 감싼 것만 자리표시로 본다.
+  if(parts.length===1&&!wrapped)return null;
+  return parts;
+}
+export const isPlaceholderText=value=>!!placeholderParts(value);
+/** 빈칸이거나 '년 개월'·'년 월' 같은 단위 틀만 있는 칸. */
+const fillable=text=>isBlankCell(text)||/^(?:년|개월|년개월|년월|년월일)$/.test(String(text??'').replace(/\s/g,''));
+const COUNT_PH=/^[(（]?\s*총?\s*[0o○◯]{1,3}\s*명\s*[)）]?$/i;
+/** '(총 00명)' '○○명' '- 명(평균경력 년)' 같은 인원 자리표시. */
+const isCountText=text=>COUNT_PH.test(String(text).trim())||/^[-–0o○◯]*명(?:[(（]평균경력[-–0o○◯]*년[)）])?$/i.test(String(text).replace(/\s/g,''));
+/** '책 임 자 :'·'참여인력 : -' 같은 줄 머리 → 'lead' | 'member' | null. */
+const lineKind=text=>{const t=String(text).replace(/\s/g,'').replace(/[-–]+$/,'');return LINE_LEAD.test(t)?'lead':LINE_MEMBER.test(t)?'member':null;};
+const LINE_LEAD=/^(?:책임자|부문장|팀장|리더|pm)\s*[:：]?\s*$/i,LINE_MEMBER=/^(?:담당자|담당|팀원|참여자|참여인력|구성원|인원)\s*[:：]?\s*$/;
+const GENERIC_UNIT=/^[○o◯0]*(?:부문|분야|팀|파트|조직|본부)(?:별)?(?:책임자|책임연구원)?\d*$/i;
+const LEAD_LABEL=/총괄|pm|사업책임자|용역책임자|과업책임자|총책임자|사업관리자|프로젝트관리/i;
 const CEO_LABEL=/대표/;
+const EXTERNAL=/외부|이해관계|자문위원|평가위원|심사위원/;
 function spanOf(cell){const span=children(cell,'cellSpan')[0];return {colSpan:Number(span?.getAttribute('colSpan')||1),rowSpan:Number(span?.getAttribute('rowSpan')||1)};}
 function addrOf(cell){const addr=children(cell,'cellAddr')[0];if(!addr)return null;return {col:Number(addr.getAttribute('colAddr')),row:Number(addr.getAttribute('rowAddr'))};}
-/** 자리표시 칸과 그 위 라벨 칸(부문·사업책임자 등)을 찾는다. 셀 주소가 없는 표는 건너뛴다. */
-function placeholderSlots(grid){
+/** 셀 주소(colAddr·rowAddr)가 모두 있는 표만 논리 격자로 다룬다. 없으면 null. */
+function cellList(grid){
   const cells=grid.flatMap((row,r)=>row.map((cell,c)=>({cell,r,c,addr:addrOf(cell),...spanOf(cell),text:textOf(cell)})));
-  if(cells.some(item=>!item.addr||!Number.isFinite(item.addr.col)||!Number.isFinite(item.addr.row)))return [];
+  if(!cells.length||!cells.every(item=>item.addr&&Number.isFinite(item.addr.col)&&Number.isFinite(item.addr.row)))return null;
+  // 주소가 겹치거나 한 행 안에서 rowAddr가 다르면 믿지 않는다(물리 순서로만 다룬다).
+  const seen=new Set();for(const item of cells){const key=`${item.addr.row},${item.addr.col}`;if(seen.has(key))return null;seen.add(key);}
+  if(grid.some(row=>row.some(cell=>addrOf(cell).row!==addrOf(row[0]).row)))return null;
+  return cells;
+}
+/** 조직도 상자 이름 → 'lead' | 'unit' | 'ceo' | null. 평가표 문구(배점·경력 등)는 빼고 짧은 이름만 본다. */
+function orgLabel(text){
+  const t=normalizeLabel(text);if(!t||t.length>20||/\d점|배점|평가|기준|경력|실적|인원수/.test(t)||placeholderParts(text))return null;
+  if(/부문|분야|파트|본부|책임연구원|팀$/.test(t))return 'unit';
+  if(LEAD_LABEL.test(t))return 'lead';
+  if(/^대표/.test(t))return 'ceo';
+  return null;
+}
+/** 인력 표 행 머리(대표자·PM·부문·참여인력)의 역할. */
+function rowRole(text){
+  const t=normalizeLabel(text);if(!t||t.length>20)return null;
+  if(CEO_LABEL.test(t))return 'ceo';
+  if(/부문|분야|책임연구원|파트/.test(t))return 'unit';
+  if(LEAD_LABEL.test(t)||t==='책임자')return 'lead';
+  if(/참여인력|연구원|담당|팀원|보조|참여자/.test(t))return 'member';
+  return null;
+}
+const paragraphsOf=cell=>descendants(cell,'p',true);
+const paraText=p=>descendants(p,'t',true).map(n=>n.textContent||'').join('');
+const roleLines=cell=>paragraphsOf(cell).some(p=>!!lineKind(paraText(p)));
+const FIELD_WORD=/^(?:성명|이름|소속|부서|직위|직책|직급)$/;
+/** 표 중간에 있는 인력 목록 머리글(조직도 아래 '분야·성명·직위…' 줄). 없으면 null. */
+function innerStaffHeader(grid){
+  if(!cellList(grid))return null;
+  for(let row=1;row<grid.length-1;row++){
+    const texts=grid[row].map(textOf);if(texts.filter(Boolean).length<3)continue;
+    if(texts.length>=4&&texts.filter(isBlankCell).length>=Math.floor(texts.length/2))continue;
+    const columns={};texts.forEach((text,i)=>{const field=matchField(text,'staff');if(field)columns[i]=field;});
+    const fields=Object.values(columns).filter(f=>f!=='_index'&&f!=='division');
+    if(fields.filter(f=>f==='name').length===1&&new Set(fields).size>=2&&new Set(fields).size===fields.length)return {kind:'staff',mode:'repeat',headerRow:row,columns,score:fields.length,pairs:[]};
+  }
+  return null;
+}
+/**
+ * 조직도 칸: 자리표시 문구, '책임자 :/담당자 :' 줄, 인원 자리표시, 조직 라벨 바로 아래 빈 상자,
+ * 라벨 아래 '소속·성명' 작은 라벨 밑 빈칸. 위로 올라가며 만나는 첫 조직 라벨(PM·부문 상자)이 주인이다.
+ * 같은 주인 아래 자리표시가 여러 개면 첫째는 책임자, 다음부터 차례로 구성원(memberIndex) 자리다.
+ */
+function orgSlots(grid){
+  const cells=cellList(grid);if(!cells)return [];
+  const above=item=>cells.find(o=>o!==item&&o.addr.row+o.rowSpan===item.addr.row&&o.addr.col<=item.addr.col&&item.addr.col<o.addr.col+o.colSpan)||null;
+  const owner=item=>{let o=above(item);for(let i=0;o&&i<8;i++,o=above(o))if(orgLabel(o.text))return o;return null;};
+  // 인원 집계표(소계·합계)의 빈칸은 조직도가 아니다. 표 아래쪽 인력 목록(머리글 이하)도 뺀다.
+  const tally=cells.some(o=>/^(?:소계|합계)$/.test(normalizeLabel(o.text)));
+  const inner=innerStaffHeader(grid),cut=inner?addrOf(grid[inner.headerRow][0]).row:Infinity;
   const slots=[];
   for(const item of cells){
-    if(!isPlaceholderText(item.text))continue;
-    const label=cells.filter(o=>o!==item&&o.addr.row+o.rowSpan===item.addr.row&&o.addr.col<=item.addr.col&&item.addr.col<o.addr.col+o.colSpan&&o.text&&!isPlaceholderText(o.text))[0]||null;
-    const labelText=normalizeLabel(label?.text||'');
-    const type=CEO_LABEL.test(labelText)?'ceo':LEAD_LABEL.test(labelText)?'lead':'unit';
-    slots.push({...item,label,type,genericLabel:!!label&&GENERIC_UNIT.test(labelText)});
+    if(item.addr.row>=cut)continue;
+    const parts=placeholderParts(item.text),lines=!parts&&roleLines(item.cell),count=!parts&&!lines&&isCountText(item.text),blank=!parts&&!lines&&!count&&!tally&&isBlankCell(item.text);
+    if(!parts&&!lines&&!count&&!blank)continue;
+    let label=above(item),sub=null;
+    if(blank&&label&&!FIELD_WORD.test(normalizeLabel(label.text))&&!orgLabel(label.text)){
+      const row=item.addr.row,overlap=cells.filter(o=>o.addr.row+o.rowSpan===row&&o.addr.col<item.addr.col+item.colSpan&&item.addr.col<o.addr.col+o.colSpan&&FIELD_WORD.test(normalizeLabel(o.text)));
+      if(overlap.length===1)label=overlap[0];
+    }
+    if(blank){
+      if(!label)continue;
+      if(FIELD_WORD.test(normalizeLabel(label.text))){sub=normalizeLabel(label.text);label=owner(label);if(!label)continue;}
+      else if(!orgLabel(label.text)||label.addr.col!==item.addr.col||label.colSpan!==item.colSpan)continue;
+    }else if(!label||!orgLabel(label.text))label=owner(item)||label;
+    const type=label?orgLabel(label.text):null;
+    if(!parts&&!type)continue;
+    slots.push({...item,label,type:type||'unit',parts:parts||(sub?[sub]:null),sub,lines,count,blank,genericLabel:!!label&&type==='unit'&&!unitNameFromLabel(label.text)});
   }
-  return slots.sort((a,b)=>a.addr.row-b.addr.row||a.addr.col-b.addr.col);
+  slots.sort((a,b)=>a.addr.row-b.addr.row||a.addr.col-b.addr.col);
+  const seen=new Map();
+  for(const slot of slots){
+    const key=slot.label?slot.label.cell:slot.cell;slot.key=key;
+    slot.list=!!slot.parts&&!slot.sub&&slot.parts.length===1&&LIST_WORD.test(slot.parts[0]);
+    if(slot.parts&&!slot.sub&&!slot.list){const n=seen.get(key)||0;slot.memberIndex=n;seen.set(key,n+1);}
+  }
+  for(const slot of slots){slot.memberSlots=Math.max(0,(seen.get(slot.key)||0)-1);slot.hasList=slots.some(o=>o.key===slot.key&&o.list);slot.ownerNamed=slots.some(o=>o.key===slot.key&&(o.parts||o.lines||o.blank));}
+  return slots;
+}
+/** 라벨에 적힌 부문 이름('(디자인) 분야 책임자' → '디자인'). '부문'·'○○부문'처럼 비어 있으면 null. */
+function unitNameFromLabel(text){
+  if(GENERIC_UNIT.test(normalizeLabel(text))||/등\s*[)）]?\s*$|[,，]/.test(String(text)))return null;
+  const name=String(text).replace(/[()（）[\]]/g,' ').replace(/\s*(?:부문|분야|파트|팀|본부)?\s*(?:별)?\s*(?:책임자|책임연구원|장)?\s*$/,'').replace(/\s+/g,' ').trim();
+  return name&&name.length<=20?name:null;
+}
+/** '부문'·'○○부문'·'oo분야책임자' 같은 빈 라벨에 부문 이름을 넣는다. */
+function renameUnitLabel(text,name){
+  const base=String(name).replace(/\s*(?:부문|분야|팀|파트)$/,'').trim();
+  const src=GENERIC_UNIT.test(normalizeLabel(text))?String(text).replace(/\s/g,''):String(text).trim();
+  const m=/^[○o◯0]*(부문|분야|팀|파트|조직|본부)(별)?/i.exec(src);
+  return m?`${base} ${m[1]}${src.slice(m[0].length)}`.trim():base;
+}
+function orgUnits(slots){
+  const seen=new Map();
+  for(const slot of slots){if(slot.type!=='unit')continue;if(!seen.has(slot.key))seen.set(slot.key,{name:slot.label?unitNameFromLabel(slot.label.text):null});}
+  return [...seen.values()];
 }
 function inferMapping(grid){
   let best=null;
@@ -142,21 +253,54 @@ function inferMapping(grid){
     if(texts.length>=4 && texts.filter(isBlankCell).length>=Math.floor(texts.length/2))continue;
     for(const kind of ['staff','performance']){
       const columns={};texts.forEach((text,i)=>{const field=matchField(text,kind);if(field)columns[i]=field;});
-      const score=Object.values(columns).filter(field=>field!=='_index').length;
-      if(score>=Math.max(2,Math.ceil(labeled/2))&&(!best || score>best.score))best={kind,mode:'repeat',headerRow:row,columns,score,pairs:[]};
+      const score=Object.values(columns).filter(field=>field!=='_index'&&field!=='division').length,named=kind==='staff'&&Object.values(columns).includes('name');
+      const rank=score+(named?2:0);
+      if((score>=Math.max(2,Math.ceil(labeled/2))||(named&&score>=2))&&(!best || rank>best.rank))best={kind,mode:'repeat',headerRow:row,columns,score,rank,pairs:[]};
     }
   }
-  if(best)return best;
+  if(best){delete best.rank;return best;}
   let pairsBest=null;
   for(const kind of ['staff','performance']){
-    const pairs=[];
+    const pairs=[],logical=cellList(grid),at=(row,col)=>logical.find(o=>o.addr.row===row&&o.addr.col===col)||null;
     grid.forEach((row,r)=>row.forEach((cell,c)=>{const field=matchField(textOf(cell),kind);if(!field||field==='_index')return;
+      if(logical){
+        const a=addrOf(cell),span=spanOf(cell),right=at(a.row,a.col+span.colSpan),below=at(a.row+span.rowSpan,a.col);
+        if(right&&fillable(right.text))pairs.push({row:r,column:c,field,targetRow:right.r,targetColumn:right.c});
+        else if(below&&below.colSpan===span.colSpan&&isBlankCell(below.text))pairs.push({row:r,column:c,field,targetRow:below.r,targetColumn:below.c});
+        return;
+      }
       if(row[c+1]&&isBlankCell(textOf(row[c+1])))pairs.push({row:r,column:c,field,targetRow:r,targetColumn:c+1});
       else if(grid[r+1]?.[c]&&isBlankCell(textOf(grid[r+1][c])))pairs.push({row:r,column:c,field,targetRow:r+1,targetColumn:c});
     }));
     if(pairs.length>=2&&(!pairsBest||pairs.length>pairsBest.pairs.length))pairsBest={kind,mode:'pairs',headerRow:0,columns:{},pairs,score:pairs.length};
   }
   return pairsBest||{kind:'unknown',mode:'repeat',headerRow:0,columns:{},pairs:[],score:0};
+}
+/** 머리글 아래, 성명(실적이면 과업명) 칸이 빈 데이터 행(물리 행 번호). 셀 주소로 열을 맞춰 병합 머리글도 다룬다. */
+function dataRows(grid,mapping){
+  const header=grid[mapping.headerRow]||[];if(!header.length||!cellList(grid))return [];
+  const entries=Object.entries(mapping.columns||{});
+  const keyEntry=entries.find(([,f])=>f===(mapping.kind==='staff'?'name':'taskName'))||entries.find(([,f])=>f!=='_index');
+  const keyCol=keyEntry&&addrOf(header[Number(keyEntry[0])]||{})?.col;if(!Number.isFinite(keyCol))return [];
+  const from=Math.max(...header.map(c=>addrOf(c).row+spanOf(c).rowSpan));
+  return grid.map((_,r)=>r).filter(r=>{const first=grid[r][0];if(!first||addrOf(first).row<from)return false;const key=grid[r].find(c=>addrOf(c).col===keyCol);return !!key&&isBlankCell(textOf(key))&&spanOf(key).rowSpan===1;});
+}
+/** 물리 행 r 뒤에 같은 모양의 빈 행 n개를 붙인다(인원이 행보다 많을 때). 위아래로 걸친 병합이 있으면 하지 않는다. */
+function cloneRows(table,grid,r,n,clearCols){
+  const tr=children(table,'tr')[r],cells=cellList(grid);if(!tr||!cells||!grid[r]?.length)return 0;
+  const a=addrOf(grid[r][0]).row;
+  if(cells.some(o=>o.rowSpan>1&&o.addr.row<=a&&a<o.addr.row+o.rowSpan))return 0;
+  for(const o of cells)if(o.addr.row>a)children(o.cell,'cellAddr')[0].setAttribute('rowAddr',String(o.addr.row+n));
+  const height=Math.max(0,...grid[r].map(c=>Number(children(c,'cellSz')[0]?.getAttribute('height')||0)));
+  let after=tr;
+  for(let i=1;i<=n;i++){
+    const copy=tr.cloneNode(true);
+    for(const tc of children(copy,'tc')){const ad=children(tc,'cellAddr')[0];ad.setAttribute('rowAddr',String(a+i));dropLineLayout(tc);if(clearCols.has(Number(ad.getAttribute('colAddr'))))for(const t of descendants(tc,'t',true))t.textContent='';}
+    after.parentNode.insertBefore(copy,after.nextSibling);after=copy;
+  }
+  const count=Number(table.getAttribute('rowCnt'));if(count)table.setAttribute('rowCnt',String(count+n));
+  const size=children(table,'sz')[0];if(size&&height)size.setAttribute('height',String(Number(size.getAttribute('height')||0)+height*n));
+  return n;
 }
 function tableDetails(sectionName,index,table){
   const grid=gridFor(table),mapping=inferMapping(grid),id=`${sectionName}#${index}`;
@@ -174,9 +318,10 @@ function tableDetails(sectionName,index,table){
       ? rows.slice(mapping.headerRow+1).filter(row => row.length === grid[mapping.headerRow].length &&
         Object.keys(mapping.columns).every(col => row[col] && isBlankCell(row[col].text) && row[col].colSpan === 1 && row[col].rowSpan === 1)).length
       : 0;
-  const placeholders = placeholderSlots(grid).length;
-  if (placeholders) warnings.push(`조직도 자리표시(직위, 성명) ${placeholders}칸을 작성안으로 채웁니다.`);
-  return {id,tableId:id,sectionName,index,rows,rowCount:rows.length,colCount:Math.max(0,...rows.map(row=>row.length)),...mapping,availableRows,placeholders,warnings};
+  const logicalRows = mapping.kind !== 'unknown' && mapping.mode === 'repeat' && cellList(grid) ? dataRows(grid, mapping).length : null;
+  const placeholders = mapping.kind === 'unknown' || mapping.mode === 'pairs' ? orgSlots(grid).length : 0;
+  if (placeholders) warnings.push(`조직도 칸 ${placeholders}개를 작성안(PM·부문)으로 채웁니다.`);
+  return {id,tableId:id,sectionName,index,rows,rowCount:rows.length,colCount:Math.max(0,...rows.map(row=>row.length)),...mapping,availableRows:logicalRows??availableRows,placeholders,warnings};
 }
 export function analyzeHwpx(input,options={}){
   const archive=readHwpxArchive(input,options),tables=[],sections=[];let cells=0;
@@ -195,6 +340,20 @@ function setCellText(cell,value){
   if(run){run.appendChild(t);return true;}
   if(paragraph){const created=doc.createElementNS(namespace,`${prefix}:run`);created.setAttribute('charPrIDRef','0');created.appendChild(t);paragraph.appendChild(created);return true;}
   return false;
+}
+function setParaText(p,value){
+  const ts=descendants(p,'t',true);if(ts.length){ts[0].textContent=value;for(const t of ts.slice(1))t.textContent='';return;}
+  const doc=p.ownerDocument,ns=p.namespaceURI||HP,prefix=p.prefix||'hp';const t=doc.createElementNS(ns,`${prefix}:t`);t.textContent=value;
+  let run=descendants(p,'run',true)[0];if(!run){run=doc.createElementNS(ns,`${prefix}:run`);run.setAttribute('charPrIDRef','0');p.appendChild(run);}run.appendChild(t);
+}
+/** 칸에 여러 줄을 쓴다. 문단이 모자라면 마지막 문단을 복제하고, 남는 문단은 지운다. */
+function setCellLines(cell,lines){
+  if(lines.length<=1)return setCellText(cell,lines[0]??'');
+  dropLineLayout(cell);
+  const ps=paragraphsOf(cell);if(!ps.length)return setCellText(cell,lines.join(' '));
+  while(ps.length<lines.length){const last=ps[ps.length-1],copy=last.cloneNode(true);last.parentNode.insertBefore(copy,last.nextSibling);ps.push(copy);}
+  ps.forEach((p,i)=>{if(i<lines.length)setParaText(p,lines[i]);else p.parentNode.removeChild(p);});
+  return true;
 }
 function safeValue(record,field,kind,index){
   if(!fieldsByKind[kind]?.has(field))fail('허용되지 않은 필드 매핑입니다.');
@@ -219,6 +378,7 @@ function safeValue(record,field,kind,index){
     return major?`${major}${degree?`(${degree})`:''}`:school||'확인 필요';
   }
   if(field==='evidenceVerified')return record.evidenceVerified===true?'증빙 확인':'확인 필요';
+  if(field==='companyPosition'){const c=String(record.company||'').trim(),p=String(record.position||'').trim();return c&&p?`${c} (${p})`:c||p||'확인 필요';}
   let value=record[field];
   // Original Apps Script spellings, permitted safe aliases only.
   const aliases={department:'dept',position:'title',educationSchool:'eduSchool',educationDegree:'eduDegree',educationMajor:'eduMajor',client:'org',period:'contractPeriod',description:'desc',startDate:'contractDate'};
@@ -294,32 +454,71 @@ function verifyWrittenCells(bytes,writes,recordsByKind,fileName) {
   };
 }
 
-/** 서식 조직도의 부문 칸 수(표마다 최댓값). 작성안이 부문 수를 맞추는 데 쓴다. */
-export function orgUnitSlots(input,options={}){
-  const archive=readHwpxArchive(input,options);let most=0;
-  for(const sectionName of archive.sections)for(const table of topTables(parseXml(archive.files.get(sectionName))))most=Math.max(most,placeholderSlots(gridFor(table)).filter(slot=>slot.type==='unit').length);
-  return most;
+/** 서식 조직도의 부문 칸 수와 라벨에 적힌 부문 이름(표마다 가장 많은 것). 작성안이 부문 수·이름을 맞추는 데 쓴다. */
+export function orgLayout(input,options={}){
+  const archive=readHwpxArchive(input,options);let best={unitSlots:0,unitNames:[]};
+  for(const sectionName of archive.sections)for(const table of topTables(parseXml(archive.files.get(sectionName)))){
+    const grid=gridFor(table),mapping=inferMapping(grid);if(mapping.kind!=='unknown'&&mapping.mode==='repeat')continue;
+    const units=orgUnits(orgSlots(grid));if(units.length>best.unitSlots)best={unitSlots:units.length,unitNames:units.map(u=>u.name)};
+  }
+  return best;
 }
-/** 조직도 자리표시 칸을 작성안(team)으로 채운다. 반환: 채운 칸 수. */
-function fillPlaceholders(grid,team,staff,put){
-  const slots=placeholderSlots(grid);if(!slots.length)return 0;
+export const orgUnitSlots=(input,options={})=>orgLayout(input,options).unitSlots;
+/**
+ * 조직도 칸을 작성안(team)으로 채운다. write(slot, lines|mutate, record, field)가 실제로 쓰고 기록한다.
+ * 라벨 하나(PM 상자·부문 상자)에 딸린 칸은 같은 사람(부문)을 쓴다. 반환: 채운 칸 수.
+ */
+function fillOrg(grid,team,staff,write){
+  const slots=orgSlots(grid);if(!slots.length)return 0;
   const byId=new Map(staff.map((item,i)=>[recordKey(item,i),item]));
-  const label=item=>[item.position||item.title,item.name].filter(Boolean).join(' ');
   const ceo=byId.get(team.ceoId),lead=byId.get(team.leadId)||ceo;
-  const units=(team.divisions||[]).map(unit=>({...unit,leadRecord:byId.get(unit.leadId),members:(unit.memberIds||[]).filter(id=>byId.has(id))})).filter(unit=>unit.leadRecord);
-  let done=0,unitIndex=0;
+  const units=(team.divisions||[]).map(unit=>({...unit,record:byId.get(unit.leadId),others:(unit.memberIds||[]).filter(id=>id!==unit.leadId).map(id=>byId.get(id)).filter(Boolean)})).filter(unit=>unit.record);
+  const title=p=>[p.position||p.title,p.name].filter(Boolean).join(' ');
+  const part=(word,p)=>/성명|이름|명$/.test(word)?p.name:/직위|직급|직책/.test(word)?(p.position||''):/소속|부서/.test(word)?(p.department||p.company||''):/경력/.test(word)?(p.tenureText||''):'';
+  const years=x=>{const m=/(\d+)\s*년(?:\s*(\d+)\s*개월)?/.exec(x?.tenureText||'');return m?Number(m[1])+Number(m[2]||0)/12:null;};
+  const countText=(text,people)=>{
+    const ys=people.map(years).filter(v=>v!==null),avg=ys.length?Math.round(ys.reduce((a,b)=>a+b,0)/ys.length*10)/10:null;
+    const n=`${people.length}명`+(/평균경력/.test(text)&&avg!==null?` (평균경력 ${avg}년)`:'');
+    return /총/.test(text)&&/[(（]/.test(text)?`(총 ${n})`:n;
+  };
+  const entity=new Map(),renamed=new Set();let next=0,done=0;
   for(const slot of slots){
-    if(slot.type==='ceo'||slot.type==='lead'){
-      const record=slot.type==='ceo'?ceo||lead:lead;
-      if(record&&put(slot.cell,label(record),slot.r,slot.c,record,'org'))done++;
-      continue;
+    const key=slot.key;
+    if(!entity.has(key)){
+      if(slot.type==='lead')entity.set(key,lead?{record:lead,others:[]}:null);
+      else if(slot.type==='ceo')entity.set(key,ceo||lead?{record:ceo||lead,others:[]}:null);
+      else{const unit=units[next++];entity.set(key,unit?{record:unit.record,others:unit.others,unit}:null);}
     }
-    const unit=units[unitIndex++];if(!unit)continue;
-    if(slot.genericLabel&&slot.label&&put(slot.label.cell,unit.name,slot.label.r,slot.label.c,null,'orgUnit'))done++;
-    const extra=Math.max(0,unit.members.filter(id=>id!==unit.leadId).length);
-    if(put(slot.cell,label(unit.leadRecord)+(extra?` 외 ${extra}명`:''),slot.r,slot.c,unit.leadRecord,'org'))done++;
+    const e=entity.get(key);if(!e)continue;
+    const p=e.record,people=[p,...e.others];
+    if(e.unit&&slot.genericLabel&&!renamed.has(key)){renamed.add(key);if(write(slot.label,[renameUnitLabel(slot.label.text,e.unit.name)],null,'orgUnit'))done++;}
+    const value=(parts,x)=>{
+      const pair=parts.length===2&&parts.some(w=>/성명|이름/.test(w))&&parts.some(w=>/직위|직급|직책/.test(w));
+      return pair?(/성명|이름/.test(parts[0])?`${x.name} ${x.position||''}`:`${x.position||''} ${x.name}`).trim():parts.map(w=>part(w,x)).filter(Boolean).join(', ');
+    };
+    let content,who=p;
+    if(slot.sub)content=people.map(x=>part(slot.sub,x)||'-');
+    else if(slot.list){if(!e.others.length)continue;content=e.others.map(title);who=e.others[0];}
+    else if(slot.parts){
+      // 첫 자리는 책임자, 다음 자리부터 구성원. 자리가 모자라면 마지막 자리에 '외 N명'을 붙인다.
+      const i=slot.memberIndex||0;who=i?e.others[i-1]:p;if(!who)continue;
+      let text=value(slot.parts,who);
+      const rest=slot.hasList?0:i?(i===slot.memberSlots?e.others.length-i:0):(slot.memberSlots?0:e.others.length);
+      if(rest>0&&slot.parts.some(w=>/성명|이름|명$/.test(w)))text+=` 외 ${rest}명`;
+      content=[text];
+    }else if(slot.count)content=slot.ownerNamed?[countText(slot.text,people)]:[countText(slot.text,people),...people.map(title)];
+    else if(slot.lines){
+      const others=e.others.map(title).join(', ')||'-';
+      content=cell=>{dropLineLayout(cell);for(const para of paragraphsOf(cell)){const raw=paraText(para),kind=lineKind(raw);if(!kind)continue;const head=raw.replace(/[-–]\s*$/,'').trimEnd();setParaText(para,`${head} ${kind==='lead'?title(p):others}`);}return true;};
+    }else content=e.others.length?[`책임자: ${title(p)}`,`담당자: ${e.others.map(title).join(', ')}`]:[title(p)];
+    if(write(slot,content,who,'org'))done++;
   }
   return done;
+}
+/** 맡을 사람이 없어 남은 자리표시('직위, 성명'·'(총 00명)')는 지운다. 지운 칸 수. */
+function clearLeftoverSlots(grid,write){
+  let n=0;for(const slot of orgSlots(grid))if(slot.parts||slot.count){if(write(slot,[''],null,'orgClear'))n++;}
+  return n;
 }
 export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],performance=[],team=null}={}){
   if(!Array.isArray(staff)||!Array.isArray(performance)||staff.some(item=>!item||typeof item!=='object'||Array.isArray(item))||performance.some(item=>!item||typeof item!=='object'||Array.isArray(item))||staff.length>500||performance.length>500)fail('선택 목록은 종류별 500건 이하여야 합니다.');
@@ -332,17 +531,45 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
   const report={filledCells:0,filledRows:0,overflow:[],unfilled:[],warnings:[...analysis.warnings],tables:analysis.tables.length,staff:0,performance:0};
   const writes=[];
   let changed=false;
+  // 서식의 회색 예시 글자(자리표시) 모양을 그대로 쓰면 이름도 회색이 된다. 같은 모양의 검정 글자 모양을 만들어 바꿔 단다.
+  const headerName=[...archive.files.keys()].find(n=>/(^|\/)header\.xml$/i.test(n));
+  let headerDoc=null,headerChanged=false;const blackOf=new Map();
+  const dark=c=>{const m=/^#?([0-9a-f]{6})$/i.exec(c||'');if(!m)return true;const v=parseInt(m[1],16);return ((v>>16)+((v>>8)&255)+(v&255))/3<90;};
+  const blackChar=id=>{
+    if(blackOf.has(id))return blackOf.get(id);let out=id;
+    try{
+      headerDoc??=parseXml(archive.files.get(headerName));
+      const all=descendants(headerDoc,'charPr'),pr=all.find(n=>n.getAttribute('id')===id);
+      if(pr&&!dark(pr.getAttribute('textColor'))){
+        const copy=pr.cloneNode(true),next=String(Math.max(...all.map(n=>Number(n.getAttribute('id'))||0))+1);
+        copy.setAttribute('id',next);copy.setAttribute('textColor','#000000');pr.parentNode.appendChild(copy);
+        pr.parentNode.setAttribute('itemCnt',String(children(pr.parentNode,'charPr').length));headerChanged=true;out=next;
+      }
+    }catch{out=id;}
+    blackOf.set(id,out);return out;
+  };
+  const darken=cell=>{if(!headerName)return;for(const run of descendants(cell,'run',true)){const id=run.getAttribute('charPrIDRef');if(id!=null)run.setAttribute('charPrIDRef',blackChar(id));}};
   for(const sectionName of archive.sections){
     const doc=parseXml(archive.files.get(sectionName));let sectionChanged=false;
     topTables(doc).forEach((table,index)=>{
-      const id=`${sectionName}#${index}`,details=analysis.tables.find(item=>item.id===id),mapping=profiles.get(id)||{kind:'unknown',mode:'repeat',headerRow:details.headerRow};
-      const grid=gridFor(table);
-      if(details.placeholders&&staff.length&&team){
-        const done=fillPlaceholders(grid,team,staff,(cell,value,row,column,record,field)=>{if(!setCellText(cell,value))return false;writes.push({sectionName,tableIndex:index,row,column,field,value,kind:'staff',recordId:record?recordKey(record,staff.indexOf(record)):'org'});report.filledCells++;sectionChanged=true;return true;});
-        report.org=(report.org||0)+done;
-        const leftover=placeholderSlots(gridFor(table)).length;
-        if(leftover)report.warnings.push(`조직도에 아직 '직위, 성명' 칸 ${leftover}개가 남았습니다. 인원을 더 고르거나 한컴에서 지워 주세요.`);
-        if(mapping.kind==='unknown')return;
+      const id=`${sectionName}#${index}`,details=analysis.tables.find(item=>item.id===id);
+      let mapping=profiles.get(id)||{kind:'unknown',mode:'repeat',headerRow:details.headerRow};
+      let grid=gridFor(table);
+      // 쓴 칸을 산출물 재열기 검증 목록에 남긴다. 값은 칸의 실제 글(여러 줄이면 이어 붙인 글)로 적는다.
+      const record=(cell,field,kind,recordId)=>{const r=grid.findIndex(row=>row.includes(cell));writes.push({sectionName,tableIndex:index,row:r,column:grid[r].indexOf(cell),field,value:textOf(cell),kind,recordId});report.filledCells++;sectionChanged=true;};
+      const orgWrite=(slot,content,item,field)=>{const ok=typeof content==='function'?content(slot.cell):setCellLines(slot.cell,content);if(!ok)return false;if(field!=='orgClear')darken(slot.cell);record(slot.cell,field,'staff',item?recordKey(item,staff.indexOf(item)):'org');return true;};
+      // 조직도 표(PM·부문 상자가 있는 표)는 조직도 규칙으로만 채운다. 라벨 옆 빈칸에 카드식으로 값을 넣지 않는다.
+      // 카드식(pairs) 표는 부문 상자나 자리표시가 있어야 조직도로 본다(사업책임자 카드의 빈칸과 구분).
+      const orgTable=(mapping.kind==='unknown'||mapping.mode==='pairs')&&orgSlots(grid).some(slot=>slot.label&&(mapping.kind==='unknown'||slot.type==='unit'||!slot.blank));
+      if(orgTable){
+        if(staff.length&&team){
+          report.org=(report.org||0)+fillOrg(grid,team,staff,orgWrite);
+          const cleared=clearLeftoverSlots(grid,orgWrite);
+          report.orgCleared=(report.orgCleared||0)+cleared;
+        }
+        const inner=innerStaffHeader(grid);
+        if(!inner||!staff.length)return;
+        mapping=inner;
       }
       if(mapping.kind==='unknown'){report.unfilled.push({tableId:id,reason:'매핑 미지정'});return;}
       const {forbidden,leak}=validatePrivacy(grid,mapping);
@@ -351,11 +578,19 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       if(!records.length){report.unfilled.push({tableId:id,reason:'선택한 데이터 없음'});return;}
       const write=(cell,field,item,recordIndex,row,column)=>{const value=safeValue(item,field,mapping.kind,recordIndex);if(setCellText(cell,value)){writes.push({sectionName,tableIndex:index,row,column,field,value,kind:mapping.kind,recordId:recordKey(item,recordIndex)});report.filledCells++;sectionChanged=true;return true;}report.unfilled.push({tableId:id,reason:'텍스트를 넣을 문단이 없는 셀'});return false;};
       if(mapping.mode==='pairs'){
-        let wrote=false;
+        let wrote=false;const used=new Set(),logical=cellList(grid);
+        const context=pair=>{const cell=grid[pair.row][pair.column];if(logical){const a=addrOf(cell);return logical.filter(o=>o.addr.col<a.col&&o.addr.row<=a.row&&a.row<o.addr.row+o.rowSpan).map(o=>o.text).join(' ');}return grid[pair.row].slice(0,pair.column).map(textOf).join(' ');};
+        const whoFor=pair=>{
+          if(mapping.kind!=='staff'||!team)return 0;
+          const t=normalizeLabel(`${context(pair)} ${textOf(grid[pair.row][pair.column])}`);
+          const key=/대표자|대표이사/.test(t)?team.ceoId:LEAD_LABEL.test(t)?team.leadId:null;
+          const i=key?records.findIndex((item,j)=>recordKey(item,j)===key):-1;return i>=0?i:0;
+        };
         for(const pair of mapping.pairs||[]){
-          if(isForbiddenHwpxLabel(textOf(grid[pair.row][pair.column]))||forbidden.has(pair.targetColumn))continue;
-          const cell=grid[pair.targetRow][pair.targetColumn];if(!isBlankCell(textOf(cell))){report.unfilled.push({tableId:id,reason:'기입된 라벨값 보존'});continue;}
-          wrote=write(cell,pair.field,records[0],0,pair.targetRow,pair.targetColumn)||wrote;
+          if(pair.field==='division'||isForbiddenHwpxLabel(textOf(grid[pair.row][pair.column]))||forbidden.has(pair.targetColumn))continue;
+          const i=whoFor(pair),once=`${i}:${pair.field}`;if(used.has(once))continue;
+          const cell=grid[pair.targetRow][pair.targetColumn];if(!fillable(textOf(cell))){report.unfilled.push({tableId:id,reason:'기입된 라벨값 보존'});continue;}
+          if(write(cell,pair.field,records[i],i,pair.targetRow,pair.targetColumn)){used.add(once);wrote=true;}
         }
         if(wrote){report.filledRows++;report[mapping.kind]++;}
         if(records.length>1)report.overflow.push({tableId:id,kind:mapping.kind,filled:wrote?1:0,total:records.length});
@@ -363,6 +598,63 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       }
       const columns=Object.entries(mapping.columns||{}).filter(([col])=>!forbidden.has(Number(col)));
       if(!columns.length){report.unfilled.push({tableId:id,reason:'채울 열 매핑 없음'});return;}
+      if(mapping.kind==='staff'&&EXTERNAL.test(grid.slice(0,mapping.headerRow+1).flat().map(textOf).join(' '))){report.unfilled.push({tableId:id,reason:'외부 인력 표는 채우지 않음'});return;}
+      const cols=columns.map(([column,field])=>({field,col:addrOf(grid[mapping.headerRow][Number(column)]||{})?.col})).filter(item=>Number.isFinite(item.col));
+      if(cellList(grid)&&cols.length){
+        // 셀 주소로 열을 맞춘다(병합 머리글·두 줄 머리글). 인원이 빈 행보다 많으면 마지막 빈 행을 복제해 늘린다.
+        const mapped=new Set(cols.map(item=>item.col));
+        let rows=dataRows(grid,mapping);
+        const need=records.length-rows.length;
+        if(need>0&&rows.length){const added=cloneRows(table,grid,rows[rows.length-1],Math.min(need,30),mapped);if(added){grid=gridFor(table);rows=dataRows(grid,mapping);report.addedRows=(report.addedRows||0)+added;sectionChanged=true;}}
+        const cells=cellList(grid),rowAddr=r=>addrOf(grid[r][0]).row,at=(r,col)=>grid[r].find(c=>addrOf(c).col===col)||null;
+        const rank={ceo:4,lead:3,unit:2,member:1};
+        const labelOf=r=>{const a=rowAddr(r);let best=null;for(const o of cells){if(!(o.addr.row<=a&&a<o.addr.row+o.rowSpan))continue;if(o.addr.row===a&&mapped.has(o.addr.col)&&isBlankCell(o.text))continue;const role=mapping.kind==='staff'?rowRole(o.text):null;if(role&&(!best||rank[role]>rank[best.role]))best={o,role};}return best;};
+        const keyOf=item=>recordKey(item,records.indexOf(item)),find=key=>records.find(item=>keyOf(item)===key)||null;
+        const ceoRec=find(team?.ceoId),leadRec=find(team?.leadId),divisions=team?.divisions||[];
+        const divLeads=divisions.map(d=>find(d.leadId)).filter(Boolean);
+        const divisionOf=item=>divisions.find(d=>d.leadId===keyOf(item)||(d.memberIds||[]).includes(keyOf(item)))||null;
+        const labelled=rows.map(r=>({r,label:labelOf(r)})),has=role=>labelled.some(x=>x.label?.role===role);
+        // 대표자·PM 행이 따로 있으면 그 사람은 그 행에만 넣는다.
+        const reserved=new Set([has('ceo')&&ceoRec,has('lead')&&leadRec].filter(Boolean));
+        const placed=new Set(),next=()=>records.find(item=>!placed.has(item)&&!reserved.has(item))||null;
+        const inDivision=()=>records.find(item=>!placed.has(item)&&!reserved.has(item)&&divisionOf(item))||null;
+        const pick=role=>role==='ceo'?(ceoRec&&!placed.has(ceoRec)?ceoRec:null):role==='lead'?(leadRec&&!placed.has(leadRec)?leadRec:next()):role==='unit'?(divLeads.find(item=>!placed.has(item)&&!reserved.has(item))||inDivision()||next()):next();
+        const fillRow=(r,item,label)=>{
+          const recordIndex=records.indexOf(item);let wrote=false;
+          for(const {col,field} of cols){const cell=at(r,col);if(!cell||!fillable(textOf(cell))||spanOf(cell).rowSpan>1)continue;if(setCellText(cell,safeValue(item,field,mapping.kind,recordIndex))){record(cell,field,mapping.kind,keyOf(item));wrote=true;}}
+          if(!wrote)return;
+          if(label?.role==='unit'&&label.o.addr.row===rowAddr(r)&&GENERIC_UNIT.test(normalizeLabel(textOf(label.o.cell)))){const name=divisionOf(item)?.name||item.division;if(name&&setCellText(label.o.cell,divisionOf(item)?renameUnitLabel(label.o.text,name):name))record(label.o.cell,'orgUnit','staff','org');}
+          placed.add(item);report[mapping.kind]++;report.filledRows++;
+        };
+        const rowItem=new Map();
+        for(const {r,label} of labelled)if(label&&(label.role==='ceo'||label.role==='lead')){const item=pick(label.role);if(item){fillRow(r,item,label);if(placed.has(item))rowItem.set(r,{item,role:label.role});}}
+        // 부문 라벨(세로로 병합되면 여러 행이 한 묶음)마다 부문 하나씩. 라벨 묶음보다 부문이 많으면 이웃 부문을 합쳐 넣는다.
+        const groups=[];for(const x of labelled)if(x.label?.role==='unit'){const g=groups.find(o=>o.cell===x.label.o.cell);if(g)g.rows.push(x);else groups.push({cell:x.label.o.cell,text:x.label.o.text,rows:[x]});}
+        const free=item=>item&&!placed.has(item)&&!reserved.has(item);
+        const divs=divisions.filter(d=>[d.leadId,...(d.memberIds||[])].some(id=>free(find(id))));
+        const share=groups.map(()=>[]);divs.forEach((d,i)=>share[groups.length>=divs.length?i:Math.floor(i*groups.length/divs.length)]?.push(d));
+        groups.forEach((g,gi)=>{
+          const ds=share[gi];if(!ds.length)return;
+          const people=[];for(const d of ds)for(const id of [d.leadId,...(d.memberIds||[])]){const it=find(id);if(free(it)&&!people.includes(it))people.push(it);}
+          // 합친 부문 이름은 행을 채우기 전에 단다(행 채우기가 라벨을 한 부문 이름으로 다시 쓰지 않게).
+          if(people.length&&ds.length>1&&GENERIC_UNIT.test(normalizeLabel(g.text))){const name=ds.map(d=>String(d.name).replace(/\s*(?:부문|분야|팀|파트)$/,'')).join('·');if(setCellText(g.cell,renameUnitLabel(g.text,name)))record(g.cell,'orgUnit','staff','org');}
+          for(const x of g.rows){const it=people.find(free);if(!it)break;fillRow(x.r,it,x.label);if(placed.has(it))rowItem.set(x.r,{item:it,role:'unit'});}
+        });
+        // 부문 행 아래 구성원 행에는 그 부문 사람을 먼저 넣는다(없으면 남은 사람 순서).
+        const unitAbove=r=>{let best=null;for(const [row,v] of rowItem)if(row<r&&v.role==='unit'&&(best===null||row>best))best=row;return best===null?null:divisionOf(rowItem.get(best).item);};
+        // 남은 행(구성원 행, 부문을 못 받은 부문 행)에 남은 사람. 구성원 행은 바로 위 부문 사람부터.
+        const memberRows=labelled.filter(x=>!rowItem.has(x.r)&&(!x.label||x.label.role==='member'||x.label.role==='unit'));
+        memberRows.forEach(({r,label},k)=>{
+          const left=records.filter(free).length;if(!left)return;
+          const d=unitAbove(r),same=d?(d.memberIds||[]).map(find).find(free):null;
+          // 이 부문에 더 넣을 사람이 없고 아래 행이 넉넉하면, 아래 부문 사람을 위해 비워 둔다(부문 라벨이 없는 구성원 행만).
+          if(!same&&d&&label?.role!=='unit'&&memberRows.length-k-1>=left)return;
+          const item=same||records.find(x=>free(x)&&!divisionOf(x))||next();
+          if(item){fillRow(r,item,label);if(placed.has(item)&&label?.role==='unit')rowItem.set(r,{item,role:'unit'});}
+        });
+        if(placed.size<records.length)report.overflow.push({tableId:id,kind:mapping.kind,filled:placed.size,total:records.length});
+        return;
+      }
       // 행에 '대표자'·'책임자(PM)' 같은 표시가 있으면 그 사람을 넣고, 나머지 행은 아직 넣지 않은 사람 순서로 채운다.
       const mappedCols=new Set(columns.map(([column])=>Number(column)));
       const roleOf=cells=>{const label=normalizeLabel(cells.filter((_,i)=>!mappedCols.has(i)).map(textOf).join(' '));return CEO_LABEL.test(label)?'ceo':LEAD_LABEL.test(label)?'lead':null;};
@@ -387,6 +679,9 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
     });
     if(sectionChanged){archive.files.set(sectionName,strToU8(new XMLSerializer().serializeToString(doc)));changed=true;}
   }
+  if(headerChanged)archive.files.set(headerName,strToU8(new XMLSerializer().serializeToString(headerDoc)));
+  if(report.orgCleared)report.warnings.push(`조직도 칸 ${report.orgCleared}개는 맡을 인원이 없어 비워 두었습니다. 인원을 더 고르면 채워집니다.`);
+  delete report.orgCleared;
   if(!changed&&report.unfilled.some(item=>item.reason.includes('개인정보')))fail('개인정보로 보이는 값(주민번호·전화·이메일 등)이 남아 있는 표만 있어 채우지 않았습니다. 해당 값을 지운 서식을 올려 주세요.');
   if(!changed)fail('채울 수 있는 빈 칸이 없습니다. 표 매핑과 선택 데이터, 기입 여부를 확인하세요.');
   const output={};for(const name of ['mimetype',...Array.from(archive.files.keys()).filter(name=>name!=='mimetype')])output[name]=[archive.files.get(name),{level:name==='mimetype'?0:6}];
