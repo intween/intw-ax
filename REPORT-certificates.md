@@ -13,7 +13,7 @@
 - 주민번호는 `YYMMDD-N******`만 생성(뒷자리 6자리 생성·저장 없음). 생년월일/성별은 요청 처리 중에만 쓰고 저장·로그 안 함.
 
 ## 마이그레이션 (리드가 적용)
-- `supabase/migrations/20261203100000_p2_certificate_templates.sql`
+- `supabase/migrations/20261203023101_p2_certificate_templates.sql`
   - private bucket `certificate-templates` + `storage.objects` 정책 4개(Owner 전용 select/insert/update/delete, `p2_private.access_level()`).
   - `p2_certificate_log` (RLS: Owner 조회, owner/editor_all 본인 이름으로만 insert).
 - `next.config.mjs`: `/api/certificates/*` 폰트 파일 트레이싱 추가.

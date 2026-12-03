@@ -25,7 +25,7 @@ test('증명서 양식 버킷은 Owner만 읽고 쓰며, 발급 이력은 개인
     alter table storage.objects enable row level security;
     grant select, insert, update, delete on storage.objects to authenticated;
   `);
-  for (const name of ['20261202093525_p2_portal.sql', '20261203012606_p2_workspace_roles.sql', '20261203100000_p2_certificate_templates.sql']) await db.exec(await read(name));
+  for (const name of ['20261202093525_p2_portal.sql', '20261203012606_p2_workspace_roles.sql', '20261203023101_p2_certificate_templates.sql']) await db.exec(await read(name));
   for (const { id, session, email } of who) {
     await db.query('insert into auth.users values ($1, $2, now(), null)', [id, email]);
     await db.query('insert into auth.sessions values ($1, $2, null)', [session, id]);

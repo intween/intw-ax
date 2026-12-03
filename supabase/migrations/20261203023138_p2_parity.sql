@@ -184,7 +184,7 @@ language sql stable security invoker set search_path = '' as $$
       from public.p2_people),
     'performance', (select jsonb_build_object(
       'total', count(*),
-      'amount', coalesce(sum(amount::numeric), 0),
+      'amount', coalesce(sum(case when replace(btrim(amount), ',', '') ~ '^[0-9]+$' then replace(btrim(amount), ',', '')::numeric end), 0),
       'clients', count(distinct nullif(btrim(client), '')))
       from public.p2_performance),
     'performance_by_year', coalesce((select jsonb_agg(jsonb_build_object('year', year, 'count', n) order by year)

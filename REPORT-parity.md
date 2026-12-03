@@ -1,6 +1,6 @@
 # INTWEEN Atlas — Apps Script 기능 이식 현황 (branch `p2/parity`)
 
-푸시·배포·운영 Supabase 쓰기는 하지 않았습니다. 새 DB 객체는 `supabase/migrations/20261203150000_p2_parity.sql` 한 파일이며 **리드가 적용**해야 합니다.
+푸시·배포·운영 Supabase 쓰기는 하지 않았습니다. 새 DB 객체는 `supabase/migrations/20261203023138_p2_parity.sql` 한 파일이며 **리드가 적용**해야 합니다.
 
 ## 1. 기능 대조표
 

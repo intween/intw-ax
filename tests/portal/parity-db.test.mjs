@@ -27,7 +27,7 @@ test('parity tables: shared reads, manager-only writes, personal rows isolated, 
     create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
     grant execute on function storage.foldername(text) to authenticated;
   `);
-  for (const f of ['20261202093525_p2_portal.sql', '20261203012606_p2_workspace_roles.sql', '20261203150000_p2_parity.sql']) await db.exec(await read(f));
+  for (const f of ['20261202093525_p2_portal.sql', '20261203012606_p2_workspace_roles.sql', '20261203023138_p2_parity.sql']) await db.exec(await read(f));
   for (const { id, session, email } of ids) {
     await db.query('insert into auth.users values ($1,$2,now(),null)', [id, email]);
     await db.query('insert into auth.sessions values ($1,$2,null)', [session, id]);
