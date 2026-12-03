@@ -34,3 +34,14 @@
 .cert-help summary::-webkit-details-marker { display:none; }
 .cert-help > div { position:absolute; z-index:3; left:0; top:28px; width:min(300px,70vw); padding:12px; background:#fff; border:1px solid var(--line); border-radius:9px; box-shadow:0 8px 20px #17294420; font-weight:400; }
 .cert-help p { margin:0; }
+.cert-db { color:#2f6f3e; font-weight:600; }
+.cert-mail-list { list-style:none; padding:0; margin:12px 0; }
+.cert-mail-to { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:10px 0; background:#f9fbfe; }
+.cert-mail-to > div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:end; }
+.cert-mail-to h3 { margin:0 0 6px; font-size:16px; }
+.cert-mail-to .cert-mail-pick { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+.cert-mail-to .cert-mail-pick button { border:1px solid var(--line); background:#fff; border-radius:999px; padding:3px 10px; font-size:13px; cursor:pointer; }
+.cert-mail-to .cert-mail-pick button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); font-weight:700; }
+.cert-mail-to details { margin-top:8px; }
+.cert-mail-to details summary { cursor:pointer; color:var(--muted); }
+.cert-mail-review li { margin:6px 0; }

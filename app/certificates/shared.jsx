@@ -49,6 +49,27 @@ export function useRoster() {
   return state;
 }
 
+/**
+ * 선택한 사람의 비공개 값(생년월일·성별·주소·개인 이메일)을 한 번씩 불러 둔다.
+ * Owner·전체관리자가 아니면 빈 값이 온다(RLS). 화면 기본값으로만 쓰고 그대로 수정할 수 있다.
+ */
+export function usePrivate(ids) {
+  const [map, setMap] = useState({});
+  const key = ids.filter(id => !Object.hasOwn(map, id)).sort().join(',');
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController(), wanted = key.split(',');
+    const put = people => setMap(m => ({ ...m, ...Object.fromEntries(wanted.map(id => [id, people?.[id] ?? {}])) }));
+    callJson(`/api/certificates/private?ids=${encodeURIComponent(key)}`, { signal: controller.signal })
+      .then(d => put(d.people)).catch(() => { if (!controller.signal.aborted) put({}); });
+    return () => controller.abort();
+  }, [key]);
+  return map;
+}
+
+/** 증명서 칸에 기본으로 넣을 DB 값(빈 값은 넣지 않는다). */
+export const dbFields = (p = {}) => Object.fromEntries(['birthDate', 'gender', 'address'].filter(k => p[k]).map(k => [k, p[k]]));
+
 /** 명부 검색 + 부서별(조직도) 체크박스 선택. */
 export function PeoplePicker({ people, selected, setSelected, max = 30, statusFilter = 'all' }) {
   const [query, setQuery] = useState('');
@@ -95,9 +116,10 @@ export function PeoplePicker({ people, selected, setSelected, max = 30, statusFi
   </fieldset>;
 }
 
-/** 선택한 사람별로 명부에 없는 값(생년월일·성별·주소 등)을 직접 입력한다. 입력값은 이 화면과 요청에서만 쓰이고 저장되지 않는다. */
-export function PersonFields({ person, kind, value, set }) {
+/** 선택한 사람별 증명서 값. 생년월일·성별·주소는 DB 값이 기본으로 들어가 있고 고칠 수 있다(고친 값은 이번 발급에만 쓰고 저장하지 않는다). */
+export function PersonFields({ person, kind, value, set, db = {} }) {
   const patch = (key, v) => set({ ...value, [key]: v });
+  const fromDb = key => db[key] && value[key] === db[key] ? <small className="cert-db"> · 명부 값</small> : null;
   const need = (key, roster) => !(value[key] || roster);
   const hiredMissing = need('joinDate', person.hired_on), leftMissing = kind === 'career' && person.employment_status === '퇴사' && need('leaveDate', person.left_on);
   return <div className="cert-person">
@@ -107,11 +129,11 @@ export function PersonFields({ person, kind, value, set }) {
         <input value={value.joinDate ?? ''} placeholder={person.hired_on || 'YYYY-MM-DD'} aria-invalid={hiredMissing} onChange={e => patch('joinDate', e.target.value)} /></label>
       {kind === 'career' && <label>퇴사일{leftMissing && <b className="cert-need"> · 필수</b>}
         <input value={value.leaveDate ?? ''} placeholder={person.left_on || (person.employment_status === '재직' ? '재직 중이면 비움' : 'YYYY-MM-DD')} aria-invalid={leftMissing} onChange={e => patch('leaveDate', e.target.value)} /></label>}
-      <label>생년월일 <small className="muted">(주민번호 앞자리용)</small>
+      <label>생년월일{fromDb('birthDate')} <small className="muted">(주민번호 앞자리용)</small>
         <input value={value.birthDate ?? ''} placeholder="YYYY-MM-DD 또는 YYMMDD" onChange={e => patch('birthDate', e.target.value)} /></label>
-      <label>성별
+      <label>성별{fromDb('gender')}
         <select value={value.gender ?? ''} onChange={e => patch('gender', e.target.value)}><option value="">선택 안 함</option><option>남</option><option>여</option></select></label>
-      <label className="cert-wide">주소 <input value={value.address ?? ''} maxLength={200} onChange={e => patch('address', e.target.value)} /></label>
+      <label className="cert-wide">주소{fromDb('address')} <input value={value.address ?? ''} maxLength={200} onChange={e => patch('address', e.target.value)} /></label>
       <label>부서 <input value={value.dept ?? ''} placeholder={person.department || ''} maxLength={120} onChange={e => patch('dept', e.target.value)} /></label>
       <label>직위 <input value={value.title ?? ''} placeholder={person.position || ''} maxLength={120} onChange={e => patch('title', e.target.value)} /></label>
       {kind === 'career' && <label className="cert-wide">담당업무 <input value={value.duty ?? ''} maxLength={300} onChange={e => patch('duty', e.target.value)} /></label>}

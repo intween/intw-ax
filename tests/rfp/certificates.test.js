@@ -77,9 +77,9 @@ test('PDF: 유효한 PDF이고 한글 본문이 들어간다(재직·경력)', a
 });
 
 /* ───── API 핸들러: 권한·출처·발급 ───── */
-function fakeDb({ roster = [], files = new Map(), priv = [] } = {}) {
-  const log = [];
-  return { log, files,
+function fakeDb({ roster = [], files = new Map(), priv = [], upserts = null } = {}) {
+  const log = [], activity = [];
+  return { log, activity, files,
     storage: { from(bucket) { assert.equal(bucket, BUCKET); return {
       async download(path) { return files.has(path) ? { data: new Blob([files.get(path)]), error: null } : { data: null, error: { message: 'Object not found', statusCode: '404' } }; },
       async upload(path, bytes) { files.set(path, bytes); return { error: null }; },
@@ -88,6 +88,8 @@ function fakeDb({ roster = [], files = new Map(), priv = [] } = {}) {
     }; } },
     from(table) {
       if (table === 'p2_certificate_log') return { insert: async row => { log.push(row); return { error: null }; } };
+      if (table === 'p2_activity_log') return { insert: async row => { activity.push(row); return { error: null }; } };
+      if (table === 'p2_people_private' && upserts) return { upsert: async row => { upserts.push(row); return { error: null }; } };
       let rows = table === 'p2_people_private' ? priv : roster, after = null;
       const q = { select: () => q, order: () => q, limit: () => q, gt: (_, v) => { after = v; return q; }, in: (_, ids) => { rows = rows.filter(r => ids.includes(r.employee_id)); return q; },
         then: (ok, bad) => Promise.resolve({ data: after ? rows.filter(r => r.employee_id > after) : rows, error: null }).then(ok, bad) };
@@ -103,7 +105,7 @@ const people = [
 const call = (session, action, { method = 'POST', body, form, origin = true } = {}) => {
   const handle = createCertificateHandler(async () => session, () => origin, { now: () => now });
   const init = { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : form };
-  return handle(new Request('http://x/api/certificates/' + action, method === 'GET' ? { method } : init), { params: Promise.resolve({ action }) });
+  return handle(new Request('http://x/api/certificates/' + action, method === 'GET' ? { method } : init), { params: Promise.resolve({ action: action.split('?')[0] }) });
 };
 const gen = (kind, ids, extra = {}) => ({ kind, format: 'pdf', purpose: '합성', people: ids.map(id => ({ id })), ...extra });
 
@@ -192,4 +194,21 @@ test('Owner: 양식 업로드·연결 저장 → HWPX 발급, 직인·회사 정
   const summary = await (await call(owner, 'settings', { method: 'GET' })).json();
   assert.equal(summary.company.ceo, '합성대표'); assert.equal(summary.kinds.find(k => k.kind === 'employment').present, true);
   assert.equal((await (await call(owner, 'settings', { form: Object.assign(new FormData(), {}) })).status), 400);
+});
+
+test('비공개 기본값·개인 이메일: 화면 기본값으로 읽고, Owner만 개인 이메일을 저장한다', async () => {
+  const priv = [{ employee_id: 'S1', birth_date: '1995-05-06', gender: '여', address: '합성시 합성로 3', personal_email: 'one@example.test' }];
+  const editor = { role: 'editor_all', db: fakeDb({ roster: people, priv }), email: 'e@example.test' };
+  const got = await call(editor, 'private?ids=S1,S2', { method: 'GET' });
+  assert.equal(got.status, 200);
+  assert.deepEqual((await got.json()).people, { S1: { birthDate: '1995-05-06', gender: '여', address: '합성시 합성로 3', personalEmail: 'one@example.test' } });
+  assert.equal((await call(editor, 'private?ids=', { method: 'GET' })).status, 400);
+  for (const role of ['pending', 'member', 'editor']) assert.equal((await call({ role, db: editor.db }, 'private?ids=S1', { method: 'GET' })).status, 403);
+  assert.equal((await call(editor, 'contact', { body: { id: 'S1', email: 'x@example.test' } })).status, 403, 'Owner만 저장');
+  const upserts = [], db = fakeDb({ roster: people, upserts }), owner = { role: 'owner', db, email: 'o@example.test' };
+  assert.equal((await call(owner, 'contact', { body: { id: 'S2', email: ' Two@Example.test ' } })).status, 200);
+  assert.equal(upserts[0].employee_id, 'S2'); assert.equal(upserts[0].personal_email, 'two@example.test');
+  assert.ok(db.activity.length === 1 && !JSON.stringify(db.activity).includes('example.test'), '활동 기록에 이메일 값 없음');
+  assert.equal((await call(owner, 'contact', { body: { id: 'S2', email: 'not-mail' } })).status, 400);
+  assert.equal((await call(owner, 'contact', { body: { id: 'NOPE', email: 'a@b.cd' } })).status, 403);
 });

@@ -13,6 +13,8 @@ export const ACTIONS = {
   people: { roles: allRoles, methods: ['GET'] },
   history: { roles: ['owner'], methods: ['GET'] },
   generate: { roles: allRoles, methods: ['POST'] },
+  private: { roles: allRoles, methods: ['GET'] },
+  contact: { roles: ['owner'], methods: ['POST'] },
   settings: { roles: ['owner'], methods: ['GET', 'POST'] },
 };
 
@@ -43,6 +45,16 @@ export function createCertificateHandler(authenticate, checkOrigin, { now = () =
     try {
       if (Number(request.headers.get('content-length') || 0) > svc.MAX_TEMPLATE + 400_000) throw new svc.UserError('요청이 너무 큽니다.', 413);
       if (action === 'people') return reply({ people: await allPeople(db), today: svc.kstToday(now()) });
+      // 선택한 사람의 비공개 값(생년월일·성별·주소·개인 이메일). RLS로 Owner·전체관리자만 값이 온다.
+      if (action === 'private') {
+        const ids = svc.parseIds(new URL(request.url).searchParams.get('ids'));
+        return reply({ people: svc.privateDefaults(await svc.loadPrivate(db, ids)) });
+      }
+      if (action === 'contact') {
+        await svc.savePersonalEmail(db, await request.json().catch(() => { throw new svc.UserError('요청 형식을 확인해 주세요.'); }));
+        await logActivity(db, { action: 'certificate.contact', label: '개인 이메일 저장 · 1명' });
+        return reply({ ok: true });
+      }
       if (action === 'history') {
         const { data, error } = await db.from('p2_certificate_log').select('id,created_at,issued_by,kind,format,people_count,purpose').order('created_at', { ascending: false }).limit(30);
         if (error) throw new svc.UserError('발급 이력을 불러오지 못했습니다.', 503);

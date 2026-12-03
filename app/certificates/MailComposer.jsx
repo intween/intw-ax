@@ -1,146 +1,171 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { certificateMessage, mailTypes, maxCertificateRows, maxCertificateBytes, replyTo, sender } from '../../lib/certificate-mail.mjs';
-import { Help, PeoplePicker, PersonFields, requestCertificates, toPayloadPerson } from './shared';
-
-const empty = { key: 'first', email: '', file: null };
+import { Help, PeoplePicker, PersonFields, callJson, dbFields, requestCertificates, toPayloadPerson, usePrivate } from './shared';
 
 const kindIds = { '재직증명서': 'employment', '경력증명서': 'career' };
+const mailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const same = (a, b) => Boolean(a) && Boolean(b) && a.trim().toLowerCase() === b.trim().toLowerCase();
 
+/**
+ * 증명서 메일 발송. 이름으로 사람을 고르면 이메일은 DB 값(저장한 개인 이메일, 없으면 회사 메일)이 기본으로 들어가고,
+ * ‘메일 검토’를 누를 때 발급 탭과 같은 방식으로 PDF를 만들어 바로 첨부한다. 다른 PDF를 보내야 할 때만 파일 첨부를 쓴다.
+ */
 export default function MailComposer({ mailEnabled, roster }) {
-  const [selected, setSelected] = useState([]);
-  const [values, setValues] = useState({});
+  const [kind, setKind] = useState(mailTypes[0]);
   const [purpose, setPurpose] = useState('');
   const [issuedOn, setIssuedOn] = useState('');
-  const [making, setMaking] = useState('');
-  const [kind, setKind] = useState(mailTypes[0]);
+  const [selected, setSelected] = useState([]);
+  const [values, setValues] = useState({});
+  const [emails, setEmails] = useState({});
+  const [keep, setKeep] = useState({});
+  const [extra, setExtra] = useState([]);
   const [note, setNote] = useState('');
-  const [rows, setRows] = useState([empty]);
+  const [making, setMaking] = useState('');
   const [batch, setBatch] = useState(null);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState(null);
+  const [saved, setSaved] = useState('');
   const [error, setError] = useState(null);
   const message = certificateMessage(kind, note.trim());
-  const attachmentBytes = rows.reduce((total, row) => total + (row.file?.size ?? 0), 0);
 
   const people = roster?.people ?? [];
   const byId = new Map(people.map(p => [p.employee_id, p]));
   const chosen = selected.map(id => byId.get(id)).filter(Boolean);
-  const room = maxCertificateRows - rows.filter(r => r.file).length;
+  const priv = usePrivate(selected);
+  const merged = id => ({ ...dbFields(priv[id]), ...values[id] });
+  const personal = id => priv[id]?.personalEmail || '';
+  const emailOf = p => emails[p.employee_id] ?? (personal(p.employee_id) || p.email || '');
+  const isNew = p => { const e = emailOf(p).trim(); return mailPattern.test(e) && !same(e, p.email) && !same(e, personal(p.employee_id)); };
+  const room = maxCertificateRows - extra.length;
+  useEffect(() => () => batch?.rows.forEach(r => r.url && URL.revokeObjectURL(r.url)), [batch]);
 
-  /** 선택한 사람마다 PDF를 만들어 수신자 목록에 넣는다. 이메일은 명부의 이메일이 기본값이며 수정할 수 있다. */
-  async function addFromRoster() {
-    setError(null);
-    if (chosen.length > room) { setError(`수신자는 한 번에 최대 ${maxCertificateRows}명입니다.`); return; }
-    const added = [];
-    try {
-      for (const [index, person] of chosen.entries()) {
-        setMaking(`${person.name} 증명서 만드는 중 (${index + 1}/${chosen.length})`);
-        const result = await requestCertificates({ kind: kindIds[kind], format: 'pdf', purpose, issuedOn: issuedOn || roster.today,
-          people: [toPayloadPerson(person.employee_id, values[person.employee_id])] });
-        added.push({ key: crypto.randomUUID(), email: person.email ?? '', name: person.name, generated: true,
-          file: new File([result.blob], result.fileName, { type: 'application/pdf' }) });
-      }
-      setRows(current => [...current.filter(r => r.email || r.file), ...added]);
-      setSelected([]);
-    } catch (err) { setError(err.message); }
-    finally { setMaking(''); }
-  }
-
-  function update(index, patch) {
-    setRows(current => current.map((row, i) => i === index ? { ...row, ...patch } : row));
-  }
-
-  function preview(event) {
+  async function review(event) {
     event.preventDefault();
     setError(null);
-    if (attachmentBytes > maxCertificateBytes) {
-      setError('첨부 합계는 최대 3MB입니다.');
-      return;
-    }
-    if (new Set(rows.map(row => row.email.trim().toLowerCase())).size !== rows.length) {
-      setError('한 번에 같은 수신자를 두 번 지정할 수 없습니다.');
-      return;
-    }
-    setBatch({ id: crypto.randomUUID(), kind, note, rows });
+    if (!chosen.length && !extra.length) { setError('보낼 사람을 고르거나 파일 첨부 수신자를 추가하세요.'); return; }
+    if (chosen.length > room) { setError(`수신자는 한 번에 최대 ${maxCertificateRows}명입니다.`); return; }
+    const missing = chosen.filter(p => !mailPattern.test(emailOf(p).trim())).map(p => p.name);
+    if (missing.length) { setError(`이메일 주소를 확인하세요: ${missing.join(', ')}`); return; }
+    if (extra.some(r => !mailPattern.test(r.email.trim()) || !r.file)) { setError('파일 첨부 수신자의 이메일과 PDF를 모두 넣어 주세요.'); return; }
+    const addresses = [...chosen.map(emailOf), ...extra.map(r => r.email)].map(e => e.trim().toLowerCase());
+    if (new Set(addresses).size !== addresses.length) { setError('한 번에 같은 이메일로 두 번 보낼 수 없습니다.'); return; }
+    const rows = [], warnings = [];
+    try {
+      for (const [index, p] of chosen.entries()) {
+        setMaking(`${p.name} ${kind} 만드는 중 (${index + 1}/${chosen.length})`);
+        const result = await requestCertificates({ kind: kindIds[kind], format: 'pdf', purpose, issuedOn: issuedOn || roster.today,
+          people: [toPayloadPerson(p.employee_id, merged(p.employee_id))] });
+        const file = new File([result.blob], result.fileName, { type: 'application/pdf' });
+        warnings.push(...result.warnings);
+        rows.push({ key: p.employee_id, id: p.employee_id, name: p.name, email: emailOf(p).trim(), file, url: URL.createObjectURL(file),
+          save: isNew(p) && keep[p.employee_id] !== false });
+      }
+    } catch (err) { rows.forEach(r => URL.revokeObjectURL(r.url)); setError(err.message); return; }
+    finally { setMaking(''); }
+    rows.push(...extra.map(r => ({ ...r, email: r.email.trim(), url: URL.createObjectURL(r.file) })));
+    if (rows.reduce((t, r) => t + r.file.size, 0) > maxCertificateBytes) { rows.forEach(r => URL.revokeObjectURL(r.url)); setError('첨부 합계는 최대 3MB입니다.'); return; }
+    setResults(null); setSaved('');
+    setBatch({ id: crypto.randomUUID(), kind, note, rows, warnings });
   }
 
   async function send() {
     if (!batch || !mailEnabled || busy) return;
-    setBusy(true);
-    setError(null);
+    setBusy(true); setError(null);
     const form = new FormData();
-    for (const [field, value] of Object.entries({ kind: batch.kind, note: batch.note, batch: batch.id, confirmed: 'yes' })) {
-      form.set(field, value);
-    }
-    for (const row of batch.rows) {
-      form.append('recipient', row.email.trim());
-      form.append('document', row.file);
-    }
+    for (const [field, value] of Object.entries({ kind: batch.kind, note: batch.note, batch: batch.id, confirmed: 'yes' })) form.set(field, value);
+    for (const row of batch.rows) { form.append('recipient', row.email); form.append('document', row.file); }
     try {
       const response = await fetch('/api/mail', { method: 'POST', body: form });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
       setResults(data.results);
+      // 보낸 주소를 개인 이메일로 기억해 두면 다음부터 기본값이 된다(체크한 사람만).
+      const toSave = batch.rows.filter(r => r.save && data.results.some(x => x.accepted && same(x.email, r.email)));
+      let ok = 0;
+      for (const r of toSave) {
+        try { await callJson('/api/certificates/contact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id, email: r.email }) }); ok++; } catch {}
+      }
+      if (toSave.length) setSaved(ok === toSave.length ? `${ok}명의 개인 이메일을 저장했습니다. 다음부터 기본 주소로 들어갑니다.` : '일부 개인 이메일을 저장하지 못했습니다.');
     } catch (err) {
       setError(err.message || '발송 상태를 확인하지 못했습니다. 같은 검토 화면에서 다시 시도해 주세요.');
-    } finally {
-      setBusy(false);
-    }
+    } finally { setBusy(false); }
   }
 
-  return <section className="portal-card">
+  function startOver() {
+    setBatch(null); setResults(null); setSaved(''); setSelected([]); setValues({}); setEmails({}); setKeep({}); setExtra([]); setNote('');
+  }
+
+  const updateExtra = (key, patch) => setExtra(rows => rows.map(r => r.key === key ? { ...r, ...patch } : r));
+
+  return <section className="portal-card cert-card">
+    <div className="portal-heading"><h2>메일 발송</h2><Help label="메일 발송">
+      <p>이름으로 사람을 고르면 이메일 주소가 자동으로 들어갑니다(저장한 개인 이메일, 없으면 회사 메일). 주소는 바로 고칠 수 있고, 새 주소는 보낸 뒤 그 사람의 개인 이메일로 저장해 다음에 기본값으로 씁니다. ‘메일 검토’를 누르면 발급 탭과 같은 증명서 PDF를 만들어 첨부합니다.</p>
+    </Help></div>
     {!mailEnabled && <p className="portal-empty">미리보기를 사용할 수 있습니다. 실제 발송은 발신 서비스 연결 후 활성화됩니다.</p>}
-    {error && <p className="portal-error" role="alert">{error}</p>}
-    <form onSubmit={preview} hidden={Boolean(batch)}>
-      <label>서류 유형 <select value={kind} onChange={event => setKind(event.target.value)}>
-        {mailTypes.map(type => <option key={type}>{type}</option>)}
-      </select></label>
-      <details className="cert-roster-mail" open={chosen.length > 0 || undefined}>
-        <summary>명부에서 바로 발급해서 보내기</summary>
-        <p className="muted">사람을 고르면 증명서 PDF를 자동으로 만들어 첨부하고, 수신자 이메일은 명부의 이메일로 채웁니다(수정 가능).
-          <Help label="명부에서 발급"><p>명부에 이메일이 없으면 비어 있으니 직접 입력하세요. 생년월일·성별·주소는 비공개 명부에서 자동으로 채우며, 아래에 입력하면 그 값을 우선합니다. 만든 PDF는 아래 목록에서 확인한 뒤 ‘메일 검토’로 이어집니다.</p></Help></p>
-        {!roster?.people && <p className="muted">{roster?.error ?? '명부 조회 중'}</p>}
-        {roster?.people && <>
-          <div className="cert-grid">
-            <label>용도(제출처) <input value={purpose} maxLength={100} onChange={event => setPurpose(event.target.value)} /></label>
-            <label>발급일 <input type="date" value={issuedOn || roster.today} onChange={event => setIssuedOn(event.target.value)} /></label>
-          </div>
-          <PeoplePicker people={people} selected={selected} setSelected={setSelected} max={maxCertificateRows} statusFilter={kind === mailTypes[0] ? '재직' : 'all'} key={kind} />
-          {chosen.map(p => <PersonFields key={p.employee_id} person={p} kind={kindIds[kind]} value={values[p.employee_id] ?? {}}
-            set={v => setValues(c => ({ ...c, [p.employee_id]: v }))} />)}
-          {making && <div className="portal-progress" role="status"><progress aria-label={making} /><span>{making}</span></div>}
-          <button type="button" disabled={!chosen.length || Boolean(making)} onClick={addFromRoster}>선택한 {chosen.length}명 PDF 만들어 수신자에 추가</button>
-        </>}
+    {error && <p className="portal-error cert-pre" role="alert">{error}</p>}
+    <form onSubmit={review} hidden={Boolean(batch)}>
+      {!roster?.people && <p className="muted">{roster?.error ?? '명부 조회 중'}</p>}
+      {roster?.people && <>
+        <div className="cert-grid">
+          <label>서류 <select value={kind} onChange={e => { setKind(e.target.value); setSelected([]); }}>
+            {mailTypes.map(type => <option key={type}>{type}</option>)}</select></label>
+          <label>용도(제출처) <input value={purpose} maxLength={100} placeholder="예: 금융기관 제출용" onChange={e => setPurpose(e.target.value)} /></label>
+          <label>발급일 <input type="date" value={issuedOn || roster.today} onChange={e => setIssuedOn(e.target.value)} /></label>
+        </div>
+        <PeoplePicker people={people} selected={selected} setSelected={setSelected} max={room} statusFilter={kind === mailTypes[0] ? '재직' : 'all'} key={kind} />
+        {chosen.length > 0 && <ul className="cert-mail-list" aria-label="받는 사람">{chosen.map(p => {
+          const id = p.employee_id, email = emailOf(p), options = [['회사', p.email], ['개인', personal(id)]].filter(([, v]) => v);
+          return <li key={id} className="cert-mail-to">
+            <h3>{p.name} <span className="muted">{[p.department, p.position].filter(Boolean).join(' · ')}</span></h3>
+            <div>
+              <label>받는 이메일<input type="email" maxLength={254} value={email} placeholder="name@example.com" aria-invalid={!mailPattern.test(email.trim())}
+                onChange={e => setEmails(c => ({ ...c, [id]: e.target.value }))} /></label>
+              <button type="button" onClick={() => setSelected(selected.filter(x => x !== id))}>빼기</button>
+            </div>
+            {options.length > 0 && <div className="cert-mail-pick">{options.map(([label, value]) =>
+              <button key={label} type="button" aria-pressed={same(email, value)} onClick={() => setEmails(c => ({ ...c, [id]: value }))}>{label} {value}</button>)}</div>}
+            {isNew(p) && <label className="muted"><input type="checkbox" checked={keep[id] !== false} onChange={e => setKeep(c => ({ ...c, [id]: e.target.checked }))} /> 보낸 뒤 이 주소를 {p.name}님의 개인 이메일로 저장</label>}
+            <details><summary>증명서 내용 확인·수정</summary>
+              <PersonFields person={p} kind={kindIds[kind]} value={merged(id)} db={priv[id]} set={v => setValues(c => ({ ...c, [id]: v }))} />
+            </details>
+          </li>;
+        })}</ul>}
+      </>}
+      <details className="cert-roster-mail" open={extra.length > 0 || undefined}>
+        <summary>다른 PDF 파일을 직접 첨부해서 보내기 (선택)</summary>
+        {extra.map(row => <div className="ax-mail-row" key={row.key}>
+          <label>받는 이메일<input type="email" maxLength={254} value={row.email} onChange={e => updateExtra(row.key, { email: e.target.value })} /></label>
+          <label>PDF 파일<input type="file" accept=".pdf,application/pdf" onChange={e => updateExtra(row.key, { file: e.target.files[0] ?? null })} /></label>
+          <button type="button" onClick={() => setExtra(rows => rows.filter(r => r.key !== row.key))}>제거</button>
+        </div>)}
+        <button type="button" disabled={chosen.length + extra.length >= maxCertificateRows}
+          onClick={() => setExtra(rows => [...rows, { key: crypto.randomUUID(), email: '', file: null }])}>파일 첨부 수신자 추가</button>
       </details>
-      {rows.map((row, i) => <div className="ax-mail-row" key={row.key}>
-        <label>수신자 {i + 1}{row.name ? ` · ${row.name}` : ''}<input type="email" maxLength={254} value={row.email} required
-          onChange={event => update(i, { email: event.target.value })} /></label>
-        {row.generated ? <div>자동 생성 PDF<br /><small>{row.file.name}</small></div>
-          : <label>증명서 PDF<input type="file" accept=".pdf,application/pdf" required
-            onChange={event => update(i, { file: event.target.files[0] ?? null })} /></label>}
-        <button type="button" disabled={rows.length === 1 && !row.generated} onClick={() => setRows(rows.length === 1 ? [{ ...empty, key: crypto.randomUUID() }] : rows.filter(item => item.key !== row.key))}>제거</button>
-      </div>)}
-      <button type="button" disabled={rows.length >= maxCertificateRows}
-        onClick={() => setRows([...rows, { ...empty, key: crypto.randomUUID() }])}>수신자 추가</button>
-      <label>추가 안내 문구<textarea maxLength={1200} value={note} onChange={event => setNote(event.target.value)} /></label>
-      <button className="primary">메일 검토</button>
+      <label>추가 안내 문구<textarea maxLength={1200} value={note} onChange={e => setNote(e.target.value)} /></label>
+      {making && <div className="portal-progress" role="status"><progress aria-label={making} /><span>{making}</span></div>}
+      <button className="primary" disabled={Boolean(making) || (!chosen.length && !extra.length)}>
+        {chosen.length ? `${chosen.length}명 증명서 만들어 메일 검토` : '메일 검토'}</button>
     </form>
     {batch && <>
-      <h2>발송 전 확인</h2>
+      <h3>발송 전 확인</h3>
       <p>발신자 {sender}<br />회신 주소 {replyTo}</p>
-      <ul>{batch.rows.map(row => <li key={row.key}>{row.email} · {row.file.name}</li>)}</ul>
+      <ul className="cert-mail-review" aria-label="받는 사람과 첨부">{batch.rows.map(row => <li key={row.key}>
+        <strong>{row.name ?? row.email}</strong>{row.name && ` · ${row.email}`} · <a href={row.url} target="_blank" rel="noreferrer">{row.file.name}</a>
+        {row.save && <small className="muted"> · 보낸 뒤 개인 이메일로 저장</small>}
+      </li>)}</ul>
+      {batch.warnings.length > 0 && <ul className="cert-warn" aria-label="확인할 내용">{batch.warnings.map(w => <li key={w}>{w}</li>)}</ul>}
       <div className="ax-mail-summary"><strong>{message.subject}</strong><p>{message.text}</p></div>
       {busy && <div role="status"><progress aria-label="메일 접수 중" />메일 접수 중</div>}
       {results && <ul aria-label="수신자별 처리 결과">{results.map(result => <li key={result.email}>
-        {result.email} · {result.accepted ? '발송 서비스 접수 완료' : '접수 미확인'}
-      </li>)}</ul>}
+        {result.email} · {result.accepted ? '발송 완료(발송 서비스 접수)' : '접수 미확인'}</li>)}</ul>}
+      {saved && <p className="muted" role="status">{saved}</p>}
       <div className="toolbar">
-        {!results && <button type="button" disabled={busy} onClick={() => setBatch(null)}>수신자·첨부 수정</button>}
+        {!results && <button type="button" disabled={busy} onClick={() => setBatch(null)}>받는 사람·내용 수정</button>}
         {(!results || results.some(result => !result.accepted)) && <button className="primary" type="button" disabled={!mailEnabled || busy} onClick={send}>
-          {results || error ? '같은 발송 요청 다시 확인' : `${batch.rows.length}건 발송`}
-        </button>}
+          {results || error ? '같은 발송 요청 다시 보내기' : `${batch.rows.length}건 발송`}</button>}
+        {results && <button type="button" onClick={startOver}>새 메일 쓰기</button>}
       </div>
     </>}
   </section>;

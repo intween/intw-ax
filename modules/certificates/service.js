@@ -47,9 +47,30 @@ export async function loadRoster(db, ids) {
 /** 비공개 인적사항(생년월일·성별·주소). RLS로 Owner·전체관리자만 행이 보이고, 못 읽으면 빈 값으로 둔다(직접 입력 우선). */
 export async function loadPrivate(db, ids) {
   try {
-    const { data, error } = await db.from('p2_people_private').select('employee_id,birth_date,gender,address').in('employee_id', ids);
+    const { data, error } = await db.from('p2_people_private').select('employee_id,birth_date,gender,address,personal_email').in('employee_id', ids);
     return new Map(error || !Array.isArray(data) ? [] : data.map(r => [r.employee_id, r]));
   } catch { return new Map(); }
+}
+
+/** 화면에 기본값으로 보여 줄 비공개 값. RLS로 못 읽으면 빈 객체. */
+export const privateDefaults = priv => Object.fromEntries([...priv].map(([id, r]) => [id, {
+  birthDate: r.birth_date ?? '', gender: r.gender ?? '', address: r.address ?? '', personalEmail: r.personal_email ?? '' }]));
+
+export function parseIds(raw) {
+  const ids = String(raw ?? '').split(',').map(s => s.trim()).filter(Boolean);
+  if (!ids.length || ids.length > MAX_PEOPLE || ids.some(id => id.length > 100) || new Set(ids).size !== ids.length) throw new UserError('선택한 사람 목록을 확인하세요.');
+  return ids;
+}
+
+const mailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** 개인 이메일 저장(비우면 지움). 다른 비공개 값은 그대로 둔다. */
+export async function savePersonalEmail(db, body) {
+  const id = body?.id, email = String(body?.email ?? '').trim().toLowerCase();
+  if (typeof id !== 'string' || !id || id.length > 100) throw new UserError('사람을 확인하세요.');
+  if (email && (email.length > 254 || !mailPattern.test(email))) throw new UserError('이메일 주소를 확인하세요.');
+  await loadRoster(db, [id]);
+  const { error } = await db.from('p2_people_private').upsert({ employee_id: id, personal_email: email || null, updated_at: new Date().toISOString() }, { onConflict: 'employee_id' });
+  if (error) throw new UserError('개인 이메일을 저장하지 못했습니다.', 503);
 }
 
 const safe = s => s.replace(/[^0-9A-Za-z가-힣]/g, '');
