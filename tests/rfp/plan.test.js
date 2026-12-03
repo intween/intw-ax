@@ -76,6 +76,14 @@ test("applyPlan rewrites only the body run, keeps the bold label run, and verifi
   assert.doesNotMatch(JSON.stringify(again), /�/);
 });
 
+test("applyPlan accepts AI text whose label spacing differs from the original", () => {
+  const units = planUnits(planDoc());
+  const target = units.find(u => u.text.startsWith("❍ 대상"));
+  const { bytes, report } = applyPlan(planDoc(), [{ id: target.id, text: "❍ 대상: 경기지역 예비창업자 20팀" }]);
+  assert.equal(report.changed, 1);
+  assert.equal(planUnits(bytes).find(u => u.id === target.id).text, "❍ 대상 : 경기지역 예비창업자 20팀", "원래 라벨 빈칸을 살린다");
+});
+
 test("applyPlan strips broken characters before writing", () => {
   const units = planUnits(planDoc());
   const target = units.find(u => u.text.startsWith("❍ 대상"));

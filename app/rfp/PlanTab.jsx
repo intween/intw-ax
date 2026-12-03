@@ -170,7 +170,7 @@ export function PlanTab() {
         {[['rfp', '제안요청서로 새로 쓰기', '제안요청서의 과업·목표·일정과 적은 주제·방향으로 새 계획을 씁니다.'],
           ['refresh', '예전 계획안 고쳐 쓰기', '양식 계획안의 구성과 좋은 표현은 살리고 새 주제·방향에 맞게 고칩니다. 제안요청서는 있으면 참고합니다.'],
           ['transfer', '제안요청서 내용 그대로 옮기기', '제안요청서의 과업 내용·명칭·수량·일정을 이 양식에 최대한 그대로 옮깁니다.']].map(([id, label, help]) =>
-          <label key={id} className={mode === id ? 'on' : ''}><input type="radio" name="plan-mode" checked={mode === id} onChange={() => setMode(id)} disabled={busy} /> <strong>{label}</strong><small className="muted">{help}</small></label>)}
+          <label key={id} className={mode === id ? 'on' : ''}><input type="radio" name="plan-mode" aria-label={label} checked={mode === id} onChange={() => setMode(id)} disabled={busy} /> <strong>{label}</strong><small className="muted">{help}</small></label>)}
       </div>
     </section>
 

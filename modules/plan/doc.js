@@ -135,7 +135,9 @@ export function applyPlan(input, replacements, { fileName = '세부계획안.hwp
       if (hasObject(p)) { skipped.push(id); return; }
       const before = paraText(p);
       if (before.replace(/\s+/g, ' ').trim() === text) return;
-      if (setParagraph(p, alignToOriginal(before, text))) changed.push({ id, before: before.replace(/\s+/g, ' ').trim(), after: text }); else skipped.push(id);
+      // 원래 빈칸을 살려 쓴 글(written)이 실제로 문서에 들어가는 글이다. 검증도 이것과 비교한다.
+      const written = alignToOriginal(before, text);
+      if (setParagraph(p, written)) changed.push({ id, before: before.replace(/\s+/g, ' ').trim(), after: written.replace(/\s+/g, ' ').trim() }); else skipped.push(id);
     });
   });
   const serializer = new XMLSerializer(), outFiles = {};
@@ -147,7 +149,7 @@ export function applyPlan(input, replacements, { fileName = '세부계획안.hwp
   check.forEach(({ doc }, s) => descendants(doc, 'p').forEach((p, i) => byId.set(`${s}:${i}`, p)));
   for (const c of changed) {
     const got = paraText(byId.get(c.id) || { childNodes: [] }).replace(/\s+/g, ' ').trim();
-    if (got !== c.after) throw new Error('세부계획안 재열기 검증 실패: 쓴 문단과 저장된 문단이 다릅니다. 파일을 내려받지 않습니다.');
+    if (got !== c.after) throw new Error(`세부계획안 재열기 검증 실패(문단 ${c.id}): 쓴 글과 저장된 글이 다릅니다. 파일을 내려받지 않습니다.`);
     if (BROKEN.test(got)) throw new Error('세부계획안에 깨진 글자가 있어 내려받지 않습니다.');
   }
   return { bytes, report: { changed: changed.length, skipped: skipped.length, requested: wanted.size, samples: changed.slice(0, 60) } };
