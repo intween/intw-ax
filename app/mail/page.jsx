@@ -1,15 +1,6 @@
 import { redirect } from 'next/navigation';
-import { portalSession } from '../../lib/session';
-import WorkspaceShell from '../../components/WorkspaceShell';
-import MailComposer from './MailComposer';
 
-export const dynamic = 'force-dynamic';
-
-export default async function MailPage() {
-  const { role } = await portalSession({ readOnly: true });
-  if (role !== 'owner') redirect('/');
-  const mailEnabled = Boolean(process.env.RESEND_API_KEY) && process.env.P2_CERTIFICATE_MAIL_ENABLED === 'true';
-  return <WorkspaceShell active="mail" owner={role === 'owner'} title="증명서 일괄 메일" description="수신자마다 해당하는 증명서 PDF를 하나씩 첨부합니다." back signout>
-    <MailComposer mailEnabled={mailEnabled} />
-  </WorkspaceShell>;
+// 증명서 메일은 증명서 발급 화면의 '메일 발송' 탭으로 옮겼다(기존 링크·즐겨찾기 호환).
+export default function MailPage() {
+  redirect('/certificates?tab=mail');
 }

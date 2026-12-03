@@ -43,7 +43,7 @@ const links = [
   ['performance', '/?view=performance', '실적'],
   ['organization', '/organization', '조직도'],
   ['rfp', '/rfp', '제안서 도구'],
-  ['mail', '/mail', '증명서 메일', true],
+  ['mail', '/certificates', '증명서 발급', true],
   ['profile', '/?view=profile', '프로필'],
   ['access', '/?view=access', '설정', true],
 ];
