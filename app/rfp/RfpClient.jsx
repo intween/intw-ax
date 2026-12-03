@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { useWorkspaceSection } from '../../components/WorkspaceShell';
 
 const STATUS = { done: '이식·테스트 완료', partial: '일부 완료', blocked: '외부 결정 필요', out: '범위 밖' };
 /** 실제 진행률: 업로드 바이트(XHR upload.onprogress) → 서버 처리(응답 대기) → 완료. */
@@ -38,9 +39,10 @@ function useTask() {
   return { state, error, result, run, busy: !!state, setResult };
 }
 function Status({ t }) { return <><Progress state={t.state} />{t.error && <div className="rfp-err" role="alert">{t.error}</div>}</>; }
-function useCandidates() {
+function useCandidates(enabled) {
   const [state, setState] = useState({ pending: true });
   useEffect(() => {
+    if (!enabled || state.data) return;
     const controller = new AbortController();
     fetch('/api/rfp/candidates', { cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
@@ -51,7 +53,7 @@ function useCandidates() {
         if (!controller.signal.aborted) setState({ error: '선택할 자료를 불러오지 못했습니다.' });
       });
     return () => controller.abort();
-  }, []);
+  }, [enabled, state.data]);
   return state;
 }
 
@@ -202,11 +204,12 @@ function InventoryTab({ inventory }) {
 }
 
 const TABS = [['fill', 'HWPX 채우기'], ['text', '본문·개정 비교'], ['cert', '재직증명서'], ['docs', '서류 유효기간'], ['rec', '추천'], ['inv', '인벤토리']];
-export default function RfpClient({ inventory, canManage }) {
-  const [tab, setTab] = useState('fill');
-  const candidates = useCandidates();
+export default function RfpClient({ inventory, canManage, initialTool }) {
+  const [section, setTab] = useWorkspaceSection('tool', 'fill', initialTool);
   const tabs = canManage ? TABS : TABS.filter(([id]) => !['cert', 'docs'].includes(id));
-  return <main className="rfp"><a href="/">← 제안 업무 관리</a><h1>제안요청서 도구</h1>
+  const tab = tabs.some(([id]) => id === section) ? section : 'fill';
+  const candidates = useCandidates(tab === 'fill' || tab === 'cert');
+  return <div className="rfp ax-inner">
     <div className="rfp-tabs" role="tablist">{tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
-    {tab === 'fill' && <FillTab candidates={candidates} />}{tab === 'text' && <TextTab />}{tab === 'cert' && <CertTab candidates={candidates} />}{tab === 'docs' && <DocsTab />}{tab === 'rec' && <RecTab />}{tab === 'inv' && <InventoryTab inventory={inventory} />}</main>;
+    {tab === 'fill' && <FillTab candidates={candidates} />}{tab === 'text' && <TextTab />}{tab === 'cert' && <CertTab candidates={candidates} />}{tab === 'docs' && <DocsTab />}{tab === 'rec' && <RecTab />}{tab === 'inv' && <InventoryTab inventory={inventory} />}</div>;
 }

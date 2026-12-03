@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import WorkspaceShell, { BackLink, useWorkspaceSection } from './WorkspaceShell';
 import { internalPattern, models } from '../lib/records.mjs';
 
 const roleLabels = {
@@ -45,8 +47,12 @@ function Feedback({ busy, message }) {
   </>;
 }
 
-function Profile({ session }) {
+function Profile() {
   const status = useActivity();
+  const [session, setSession] = useState(null);
+  const { run } = status;
+  const load = useCallback(() => run('프로필 불러오는 중', async () => setSession(await api('/api/portal'))), [run]);
+  useEffect(() => { load(); }, [load]);
   function save(event) {
     event.preventDefault();
     const fields = Object.fromEntries(new FormData(event.currentTarget));
@@ -59,12 +65,12 @@ function Profile({ session }) {
     <h2>내 프로필</h2>
     <p className="muted">업무에 사용할 이름과 부서를 입력하세요.</p>
     <Feedback {...status} />
-    <form className="portal-form" onSubmit={save}>
+    {session ? <form className="portal-form" onSubmit={save}>
       <label>확인된 이메일<input readOnly value={session.email} /></label>
       <label>이름<input name="display_name" maxLength={120} defaultValue={session.profile.display_name ?? ''} placeholder={session.suggestion?.name ?? ''} /></label>
       <label>부서<input name="department" maxLength={120} defaultValue={session.profile.department ?? ''} placeholder={session.suggestion?.department ?? ''} /></label>
       <div className="portal-actions"><button className="primary" disabled={Boolean(status.busy)}>프로필 저장</button></div>
-    </form>
+    </form> : !status.busy && <button onClick={load}>다시 불러오기</button>}
   </section>;
 }
 
@@ -180,10 +186,15 @@ function Records({ kind, session }) {
   const { run, busy, setMessage } = status;
   const [result, setResult] = useState(null);
   const [editor, setEditor] = useState(null);
+  const [showAll, setShowAll] = useState(false);
   const { fields, label } = models[kind];
   const url = `/api/portal/${kind}`;
   const primary = fields[0].key;
   const editable = session.manage || kind === 'performance';
+  const common = kind === 'people'
+    ? ['name', 'department', 'position', 'work_type', 'employment_status', 'email']
+    : ['title', 'evidence_status', 'department', 'year', 'issuer', 'contract_period'];
+  const visibleFields = showAll ? fields : fields.filter(({ key }) => common.includes(key));
 
   const refresh = useCallback(async (page) => {
     setResult({ ...await api(`${url}?page=${page}`), page });
@@ -211,6 +222,7 @@ function Records({ kind, session }) {
     <div className="portal-heading">
       <div><h2>{label}</h2><p className="muted">{session.manage ? '전체 데이터' : '내 데이터'}</p></div>
       <div className="portal-actions">
+        <button type="button" aria-pressed={showAll} onClick={() => setShowAll(current => !current)}>{showAll ? '주요 열만 보기' : '전체 열 보기'}</button>
         <a className="portal-download" href={`/api/workbooks/${kind}`}>XLSX 내려받기</a>
         {editable && <button className="primary" disabled={Boolean(busy)} onClick={() => setEditor({})}>새 항목</button>}
       </div>
@@ -221,9 +233,9 @@ function Records({ kind, session }) {
       session={session} busy={Boolean(busy)} save={save} cancel={() => setEditor(null)} />}
     {result && (result.rows.length ? <>
       <div className="table-wrap"><table>
-        <thead><tr>{fields.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}{editable && <th scope="col">관리</th>}</tr></thead>
+        <thead><tr>{visibleFields.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}{editable && <th scope="col">관리</th>}</tr></thead>
         <tbody>{result.rows.map((row) => <tr key={row[primary]}>
-          {fields.map(({ key, label, values }) => <td key={key}>{values && session.manage
+          {visibleFields.map(({ key, label, values }) => <td key={key}>{values && session.manage
             ? <select aria-label={`${row.name} ${label}`} value={row[key]} disabled={Boolean(busy)}
               onChange={(event) => changeState(row, key, event.target.value)}>{values.map((value) => <option key={value}>{value}</option>)}</select>
             : row[key] ?? '—'}</td>)}
@@ -276,47 +288,69 @@ function Access({ session }) {
   </section>;
 }
 
-export default function Portal({ authError, rfpEnabled = false }) {
-  const [session, setSession] = useState(null);
-  const [tab, setTab] = useState('people');
+const workspaceActions = [
+  ['people', '통합명부', '상근·비상근과 재직 상태를 관리하고 엑셀로 업데이트합니다.'],
+  ['performance', '수행실적', '수행실적과 증빙 발급 상태를 관리합니다.'],
+  ['/rfp?tool=fill', '제안서 서식 자동작성', 'HWPX 서식에 인력과 실적을 반영합니다.'],
+  ['/rfp?tool=text', 'RFP 본문·개정 비교', '요청서 본문을 읽고 개정 전후를 비교합니다.'],
+  ['/rfp?tool=rec', '실적·참여인력 추천', '과업에 맞는 실적과 참여인력으로 조직도 초안을 만듭니다.'],
+  ['/rfp?tool=cert', '재직증명서 작성', '인력 명부를 사용해 한글 증명서를 작성합니다.', 'manage'],
+  ['/rfp?tool=docs', '서류 유효기간', '제출 서류의 만료일을 확인합니다.', 'manage'],
+  ['/mail', '증명서 일괄 메일', '재직·경력증명서를 수신자별로 검토하고 발송합니다.', 'owner'],
+  ['profile', '내 프로필', '내 이름과 부서를 관리합니다.'],
+  ['access', '계정 및 권한', '접근 요청을 확인하고 권한을 관리합니다.', 'owner'],
+];
+
+export default function Portal({ authError, initialSession, initialView }) {
+  const [session, setSession] = useState(initialSession);
+  const [section, select] = useWorkspaceSection('view', 'home', initialView);
   const status = useActivity();
   const { run } = status;
   const refresh = useCallback(() => run('세션 확인 중', async () => setSession(await api('/api/portal'))), [run]);
-  useEffect(() => { refresh(); }, [refresh]);
   const active = Object.hasOwn(roleLabels, session?.role);
-  const tabs = [
-    ['people', '통합명부'], ['performance', '실적'], ['profile', '내 프로필'],
-    ...(session?.role === 'owner' ? [['access', '계정 및 권한']] : []),
-  ];
+  const owner = session?.role === 'owner';
+  const tab = ['people', 'performance', 'profile', ...(owner ? ['access'] : [])].includes(section) ? section : 'home';
+  const actions = workspaceActions.filter(([, , , access]) => !access || (access === 'manage' ? session?.manage : owner));
 
-  return <div className="portal">
-    <a className="skip" href="#portal-main">본문으로 이동</a>
-    <header className="portal-header">
-      <div className="portal-logo"><span aria-hidden="true">AX</span><strong>인트윈 제안요청서</strong></div>
-      {session && session.role !== 'signed_out' && <div className="portal-actions">
-        {active && <span className="portal-role">{roleLabels[session.role]}</span>}
-        <form action="/auth/logout" method="post"><button>로그아웃</button></form>
-      </div>}
-    </header>
-    <main id="portal-main" className="portal-main">
-      <Feedback {...status} />
-      {authError && <p className="portal-error" role="alert">{authError}</p>}
-      {active ? <>
-        <div className="portal-intro"><h1>제안 업무 관리</h1><p className="muted">제안에 사용할 인력과 사업 실적을 관리합니다.</p></div>
-        <nav aria-label="업무 메뉴" className="portal-nav">
-          {tabs.map(([id, label]) => <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>{label}</button>)}
-          {rfpEnabled && <a href="/rfp">RFP · 문서 작업</a>}
-        </nav>
+  return <WorkspaceShell role={active ? roleLabels[session.role] : null} signout={session && session.role !== 'signed_out'}>
+    <Feedback {...status} />
+    {authError && <p className="portal-error" role="alert">{authError}</p>}
+    {active ? <>
+      <nav aria-label="업무 메뉴" className="portal-nav">
+        {[['home', '홈'], ['people', '통합명부'], ['performance', '수행실적'], ['profile', '내 프로필'], ...(owner ? [['access', '계정 및 권한']] : [])]
+          .map(([id, label]) => <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => select(id)}>{label}</button>)}
+        <Link href="/rfp">제안서 도구</Link>
+        {owner && <Link href="/mail">증명서 메일</Link>}
+      </nav>
+      {tab === 'home' ? <>
+        <section className="ax-hero"><h1>제안 업무 홈</h1><p>제안서 작성부터 인력·실적 관리, 증명서 발송까지.</p></section>
+        <div className="ax-grid">{actions.map(([id, label, description]) => {
+          const content = <><strong>{label}</strong><span>{description}</span><b aria-hidden="true">→</b></>;
+          return id.startsWith('/')
+            ? <Link className="ax-tile" href={id} key={id}>{content}</Link>
+            : <button className="ax-tile" key={id} onClick={() => select(id)}>{content}</button>;
+        })}</div>
+      </> : <><BackLink />
         {['people', 'performance'].includes(tab) && <Records key={tab} kind={tab} session={session} />}
-        {tab === 'profile' && <Profile session={session} />}
-        {tab === 'access' && session.role === 'owner' && <Access session={session} />}
-      </> : session && <section className="portal-card portal-signin">
-        <h1>{session.role === 'pending' ? '관리자 승인 대기' : session.role === 'unverified' ? '이메일 확인이 필요합니다' : '제안 업무 포털'}</h1>
-        {session.role === 'pending' && <><p>Owner가 요청을 승인하면 업무 메뉴에 접근할 수 있습니다.</p><button onClick={refresh} disabled={Boolean(status.busy)}>승인 상태 확인</button></>}
-        {session.role === 'unverified' && <p>이메일 확인을 마친 Google 계정으로 다시 로그인해 주세요.</p>}
-        {session.role === 'signed_out' && <><p>Google 계정으로 로그인하세요.</p><form method="post" action="/auth/google"><button className="primary">Google로 계속</button></form></>}
-      </section>}
-      {!session && status.message?.error && <button onClick={refresh}>다시 시도</button>}
-    </main>
-  </div>;
+        {tab === 'profile' && <Profile />}
+        {tab === 'access' && owner && <Access session={session} />}
+      </>}
+    </> : session && <section className="portal-card portal-signin">
+      <h1>{session.role === 'pending' ? '관리자 승인 대기' : session.role === 'unverified' ? '이메일 확인이 필요합니다' : '인트윈 업무 포털'}</h1>
+      {session.role === 'pending' && <><p>Owner가 요청을 승인하면 업무 메뉴에 접근할 수 있습니다.</p><button onClick={refresh} disabled={Boolean(status.busy)}>승인 상태 확인</button></>}
+      {session.role === 'unverified' && <p>이메일 확인을 마친 Google 계정으로 다시 로그인해 주세요.</p>}
+      {session.role === 'signed_out' && <>
+        <p>회사 업무에 접속하려면 Google 계정으로 로그인하세요.</p>
+        <form method="post" action="/auth/google"><button className="primary">Google로 계속</button></form>
+        <details className="ax-demo-entry"><summary>아이디·비밀번호로 데모 로그인</summary>
+          <form method="post" action="/auth/demo">
+            <label>아이디<input name="id" autoComplete="username" required maxLength={32} /></label>
+            <label>비밀번호<input name="password" type="password" autoComplete="current-password" required maxLength={72} /></label>
+            <button>데모 로그인</button>
+          </form>
+        </details>
+      </>}
+    </section>}
+    {session?.role === 'unavailable' && <button onClick={() => window.location.reload()}>서비스 연결 다시 확인</button>}
+  </WorkspaceShell>;
 }

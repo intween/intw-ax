@@ -43,3 +43,38 @@
   .portal-nav button, .portal-nav a { padding: 10px; }
   .portal-import input[type="file"] { max-width: 100%; }
 }
+
+/* Shared workspace */
+:root { --accent:#2453a5; --ink:#172944; --muted:#50627b; --line:#d9e3ef; --bg:#f4f7fb; }
+.portal { background:var(--bg); color:var(--ink); }
+.portal-header { min-height:68px; background:#fff; padding-block:12px; }
+.portal-logo { color:#172944; text-decoration:none; }
+.portal-logo img { object-fit:contain; }
+.portal-logo .ax-brand { width:auto; height:auto; padding:0; color:inherit; background:none; display:flex; align-items:baseline; gap:12px; font-size:16px; letter-spacing:.02em; }
+.ax-brand small { color:var(--muted); letter-spacing:0; }
+.portal-main { max-width:1260px; }
+.portal-nav { margin:0 0 22px; }
+.portal-nav a:hover,.portal-nav button:hover { background:#eaf0fa; }
+.ax-back { display:inline-flex; margin:0 0 16px; text-decoration:none; font-weight:700; padding:4px 0; }
+.ax-hero { background:linear-gradient(105deg,#112840,#244e85); color:#fff; padding:clamp(24px,5vw,48px); border-radius:16px; margin-bottom:22px; }
+.ax-hero h1 { margin:0 0 8px; font-size:clamp(26px,4vw,38px); }
+.ax-hero p { margin:0; color:#e5eefc; }
+.ax-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr)); gap:14px; }
+.ax-tile { position:relative; display:grid; gap:6px; align-content:start; min-height:118px; background:#fff; border:1px solid var(--line); border-radius:13px; text-decoration:none; padding:18px 44px 18px 18px; text-align:left; color:var(--ink); }
+.ax-tile:hover { border-color:var(--accent); background:#f8faff; }
+.ax-tile strong { font-size:17px; }
+.ax-tile span { color:var(--muted); }
+.ax-tile b { position:absolute; right:16px; top:18px; color:var(--accent); }
+.ax-demo-entry { margin-top:20px; padding-top:16px; border-top:1px solid var(--line); }
+.ax-demo-entry summary { cursor:pointer; }
+.ax-demo-entry input { display:block; width:100%; }
+.ax-demo-entry button { margin-top:12px; }
+.portal .rfp.ax-inner { max-width:none; padding:0; }
+.portal .rfp-card { border-radius:13px; padding:24px; }
+.portal .rfp-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); }
+.portal .rfp textarea { font-family:inherit; }
+.ax-mail-row { display:grid; grid-template-columns:1fr 1fr auto; gap:12px; align-items:end; margin-bottom:12px; }
+.ax-mail-row label { margin:0; }
+.ax-mail-row input,.ax-mail-label input { display:block; width:100%; }
+.ax-mail-summary { white-space:pre-wrap; overflow-wrap:anywhere; background:#f4f7fb; padding:16px; border:1px solid var(--line); border-radius:9px; }
+@media (max-width:660px) { .ax-mail-row { grid-template-columns:1fr; } .portal-logo .ax-brand { gap:6px; } }
