@@ -10,8 +10,17 @@ export async function GET(request, { params }) {
   if (!activeRoles.includes(role)) return denied(role);
   const page = Number(new URL(request.url).searchParams.get('page') || 0);
   if (!Number.isInteger(page) || page < 0 || page > 10000) return reply({ error: '페이지를 확인해 주세요.' }, 400);
-  const { data, error } = await db.from(model.table).select(model.fields.map(({ key }) => key).join(','))
-    .order(model.fields[0].key).range(page * 50, page * 50 + 50);
+  const filter = new URL(request.url).searchParams;
+  const term = (filter.get('q') || '').trim().slice(0, 60).replace(/[\\%_,()"*]/g, ' ').trim();
+  let query = db.from(model.table).select(model.fields.map(({ key }) => key).join(','));
+  if (term) query = kind === 'people' ? query.ilike('name', `%${term}%`) : query.or(`title.ilike.%${term}%,client.ilike.%${term}%`);
+  if (kind === 'performance' && /^\d{4}$/.test(filter.get('year') || '')) query = query.eq('year', filter.get('year'));
+  if (kind === 'people') {
+    const department = (filter.get('department') || '').trim().slice(0, 60).replace(/[\\%_,()"*]/g, ' ').trim();
+    if (department) query = query.ilike('department', `%${department}%`);
+    if (['재직', '퇴사'].includes(filter.get('status'))) query = query.eq('employment_status', filter.get('status'));
+  }
+  const { data, error } = await query.order(model.fields[0].key).range(page * 50, page * 50 + 50);
   return error ? reply({ error: '목록을 불러오지 못했습니다.' }, 503)
     : reply({ rows: data.slice(0, 50), more: data.length > 50 });
 }

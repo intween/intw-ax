@@ -187,6 +187,7 @@ function Records({ kind, session }) {
   const [result, setResult] = useState(null);
   const [editor, setEditor] = useState(null);
   const [showAll, setShowAll] = useState(false);
+  const [filters, setFilters] = useState(() => ({ q: typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('q') || '', year: '', department: '', status: '' }));
   const { fields, label } = models[kind];
   const url = `/api/portal/${kind}`;
   const primary = fields[0].key;
@@ -196,10 +197,12 @@ function Records({ kind, session }) {
     : ['title', 'evidence_status', 'department', 'year', 'issuer', 'contract_period'];
   const visibleFields = showAll ? fields : fields.filter(({ key }) => common.includes(key));
 
-  const refresh = useCallback(async (page) => {
-    setResult({ ...await api(`${url}?page=${page}`), page });
-  }, [url]);
-  useEffect(() => { run('목록 불러오는 중', () => refresh(0)); }, [run, refresh]);
+  const refresh = useCallback(async (page, active = filters) => {
+    const params = new URLSearchParams({ page, ...Object.fromEntries(Object.entries(active).filter(([, value]) => value)) });
+    setResult({ ...await api(`${url}?${params}`), page });
+  }, [url, filters]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { run('목록 불러오는 중', () => refresh(0)); }, [run, url]); // eslint-disable-line react-hooks/exhaustive-deps
+  const search = (event) => { event.preventDefault(); run('검색 중', () => refresh(0)); };
 
   function changeState(row, field, value) {
     run('상태 저장 중', async () => {
@@ -228,6 +231,14 @@ function Records({ kind, session }) {
       </div>
     </div>
     <Feedback {...status} />
+    <form className="ax-filters" onSubmit={search} role="search">
+      <label>{kind === 'people' ? '이름 검색' : '사업명·발주처 검색'}<input type="search" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} /></label>
+      {kind === 'performance' && <label>연도<input inputMode="numeric" maxLength={4} style={{ width: 80 }} value={filters.year} onChange={(e) => setFilters({ ...filters, year: e.target.value.replace(/\D/g, '') })} /></label>}
+      {kind === 'people' && <><label>부서<input value={filters.department} onChange={(e) => setFilters({ ...filters, department: e.target.value })} /></label>
+        <label>재직상태<select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}><option value="">전체</option><option>재직</option><option>퇴사</option></select></label></>}
+      <button disabled={Boolean(busy)}>검색</button>
+      <button type="button" disabled={Boolean(busy)} onClick={() => { const empty = { q: '', year: '', department: '', status: '' }; setFilters(empty); run('목록 불러오는 중', () => refresh(0, empty)); }}>초기화</button>
+    </form>
     {session.manage && <ImportPanel kind={kind} fields={fields} setStatus={status} refresh={refresh} />}
     {editor && <RosterForm key={editor.record?.[primary] ?? 'new'} kind={kind} fields={fields} record={editor.record}
       session={session} busy={Boolean(busy)} save={save} cancel={() => setEditor(null)} />}
