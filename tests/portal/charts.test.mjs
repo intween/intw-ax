@@ -71,3 +71,31 @@ test('p2_charts aggregates only numeric amounts and honours the year range', asy
   const bad = (await db.query("select public.p2_charts('x','y') r")).rows[0].r;
   assert.equal(bad.by_year.length, 2);
 });
+
+test('p2_data_check lists empty fields, suspected duplicates and (for managers) private gaps', async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`create schema p2_private; create role authenticated; create role anon;
+    create function p2_private.is_manager() returns boolean language sql stable as $$ select coalesce(current_setting('test.manager', true) = 'on', false) $$;
+    create table public.p2_performance (record_key text, title text, client text, issuer text, year text, amount text, contract_on date);
+    create table public.p2_people (employee_id text, name text, email text, employment_status text);
+    create table public.p2_people_private (employee_id text, birth_date date, gender text, address text);`);
+  const read = async (name) => readFile(new URL(`../../supabase/migrations/${name}`, import.meta.url), 'utf8');
+  const priv = await read('20261203040638_p2_people_private.sql');
+  await db.exec(priv.slice(priv.indexOf('create function public.p2_amount_won'), priv.indexOf('-- 홈 요약')));
+  await db.exec(await read('20261203041643_p2_data_check.sql'));
+  await db.exec(`insert into public.p2_performance values
+    ('1','합성 과업',null,'합성기관','2024','1,000,000','2024-01-02'), ('2','합성 과업 ',null,'합성기관','2024','1,000,000','2024-01-02'),
+    ('3',null,null,null,null,null,null), ('10','정상',null,'합성기관','2025','5,000',null);
+    insert into public.p2_people values ('S1','합성 하나','a@example.test','재직'), ('S2','합성 둘',null,'재직'), ('S3','합성 셋',null,'퇴사');
+    insert into public.p2_people_private values ('S1','1995-05-06','여','합성시 *로 1');`);
+  const run = async () => (await db.query('select public.p2_data_check() r')).rows[0].r;
+  const plain = await run();
+  assert.deepEqual(plain.duplicates, [{ keys: ['1', '2'], title: '합성 과업' }]);
+  assert.deepEqual(plain.performance, [{ key: '3', title: '(과업명 없음)', missing: ['과업명', '발주처', '금액', '연도'] }]);
+  assert.deepEqual(plain.people, [{ id: 'S2', name: '합성 둘', missing: ['이메일'] }], '관리자가 아니면 비공개 값은 보지 않는다');
+  assert.equal(plain.private_checked, false);
+  await db.exec("set test.manager = 'on'");
+  const mgr = await run();
+  assert.deepEqual(mgr.people, [{ id: 'S1', name: '합성 하나', missing: ['주소(가려진 글자 *)'] }, { id: 'S2', name: '합성 둘', missing: ['이메일', '생년월일', '성별', '주소'] }]);
+});

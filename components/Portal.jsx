@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import WorkspaceShell, { BackLink, useWorkspaceSection } from './WorkspaceShell';
 import { models } from '../lib/records.mjs';
-import { PeopleCharts, PerformanceCharts } from './ChartCards';
+import { DataCheck, PeopleCharts, PerformanceCharts } from './ChartCards';
 
 const roleLabels = {
   owner: 'Owner',
@@ -411,8 +411,8 @@ export default function Portal({ authError, initialSession, initialView }) {
               : <button className="ax-tile" key={id} onClick={() => select(id)}>{content}</button>;
           })}</div></section>)}
       </> : <><BackLink />
-        {tab === 'performance' && <PerformanceCharts filterable />}
-        {tab === 'people' && session.manage && <PeopleCharts />}
+        {tab === 'performance' && <><PerformanceCharts filterable /><DataCheck kind="performance" /></>}
+        {tab === 'people' && session.manage && <><PeopleCharts /><DataCheck kind="people" /></>}
         {['people', 'performance'].includes(tab) && <Records key={tab} kind={tab} session={session} />}
         {tab === 'profile' && <Profile />}
         {tab === 'access' && owner && <Access session={session} />}

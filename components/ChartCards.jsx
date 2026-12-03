@@ -29,6 +29,35 @@ function Status({ state }) {
   return null;
 }
 
+function useChecks(enabled) {
+  const [state, setState] = useState(null);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let live = true;
+    fetch('/api/work/checks', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => live && setState(d)).catch(() => {});
+    return () => { live = false; };
+  }, [enabled]);
+  return state;
+}
+
+/** 데이터 점검: 비어 있거나 겹치는 항목을 보여 준다. 다 채워지면 '확인할 항목 없음'만 남는다. */
+export function DataCheck({ kind }) {
+  const d = useChecks(true);
+  if (!d) return null;
+  const items = kind === 'people'
+    ? (d.people ?? []).map((p) => ({ id: p.id, label: `${p.id} ${p.name}`, note: p.missing.join(', ') }))
+    : [...(d.duplicates ?? []).map((g) => ({ id: g.keys.join('-'), label: `순번 ${g.keys.join(', ')}`, note: `중복 의심 — ${g.title}` })),
+      ...(d.performance ?? []).map((p) => ({ id: p.key, label: `순번 ${p.key}`, note: `${p.missing.join(', ')} 없음 — ${p.title}` }))];
+  const title = kind === 'people' ? '인력 데이터 점검' : '실적 데이터 점검';
+  return <section className="cc-card dc-card" aria-label={title}>
+    <header><h3>{title}</h3><span className={items.length ? 'dc-badge warn' : 'dc-badge ok'}>{items.length ? `확인 필요 ${items.length}건` : '확인할 항목 없음'}</span></header>
+    {items.length > 0 ? <>
+      <p className="cc-take">{kind === 'people' ? (d.private_checked ? '재직자 기준 이메일·생년월일·성별·주소를 확인합니다.' : '재직자 기준 이메일을 확인합니다.') : '과업명·발주처·금액(숫자)·연도가 빈 실적과 중복 의심 실적입니다.'} 원본 자료를 확인해 채워 주세요.</p>
+      <details className="dc-list"><summary>목록 보기</summary><ul>{items.map((i) => <li key={i.id}><b>{i.label}</b> <span>{i.note}</span></li>)}</ul></details>
+    </> : <p className="cc-take">비어 있거나 겹치는 항목이 없습니다.</p>}
+  </section>;
+}
+
 export function PerformanceCharts({ filterable = false }) {
   const [range, setRange] = useState({ from: '', to: '' });
   const query = `?from=${range.from}&to=${range.to}`;
