@@ -123,7 +123,28 @@ function fakeDb() {
     list: async (prefix, { search }) => ({ data: [...files.keys()].filter(k => k.startsWith(`${prefix}/`) && k.slice(prefix.length + 1).startsWith(search)).map(k => ({ name: k.slice(prefix.length + 1) })) }),
     remove: async paths => { paths.forEach(p => files.delete(p)); return { data: [] }; },
   };
-  return { files, storage: { from: () => bucket } };
+  const rows = [];
+  // 아주 작은 표 흉내: select/eq/order/limit/maybeSingle, insert().select().single(), delete().eq()
+  const table = () => {
+    const filters = []; let op = "select", payload = null;
+    const run = () => {
+      const hit = rows.filter(r => filters.every(([k, v]) => r[k] === v));
+      if (op === "insert") { const row = { ...payload, added_at: new Date().toISOString() }; rows.push(row); return [row]; }
+      if (op === "delete") { hit.forEach(r => rows.splice(rows.indexOf(r), 1)); return []; }
+      return hit;
+    };
+    const q = {
+      select: () => q, order: () => q, limit: () => q,
+      eq: (k, v) => { filters.push([k, v]); return q; },
+      insert: row => { op = "insert"; payload = row; return q; },
+      delete: () => { op = "delete"; return q; },
+      maybeSingle: async () => ({ data: run()[0] ?? null }),
+      single: async () => ({ data: run()[0] }),
+      then: (ok, bad) => Promise.resolve({ data: run() }).then(ok, bad),
+    };
+    return q;
+  };
+  return { files, rows, from: table, storage: { from: () => bucket } };
 }
 
 test("sample store keeps Korean names in the manifest and ASCII object paths", async () => {
