@@ -77,7 +77,7 @@ test('PDF: 유효한 PDF이고 한글 본문이 들어간다(재직·경력)', a
 });
 
 /* ───── API 핸들러: 권한·출처·발급 ───── */
-function fakeDb({ roster = [], files = new Map() } = {}) {
+function fakeDb({ roster = [], files = new Map(), priv = [] } = {}) {
   const log = [];
   return { log, files,
     storage: { from(bucket) { assert.equal(bucket, BUCKET); return {
@@ -88,7 +88,7 @@ function fakeDb({ roster = [], files = new Map() } = {}) {
     }; } },
     from(table) {
       if (table === 'p2_certificate_log') return { insert: async row => { log.push(row); return { error: null }; } };
-      let rows = roster, after = null;
+      let rows = table === 'p2_people_private' ? priv : roster, after = null;
       const q = { select: () => q, order: () => q, limit: () => q, gt: (_, v) => { after = v; return q; }, in: (_, ids) => { rows = rows.filter(r => ids.includes(r.employee_id)); return q; },
         then: (ok, bad) => Promise.resolve({ data: after ? rows.filter(r => r.employee_id > after) : rows, error: null }).then(ok, bad) };
       return q;
@@ -122,6 +122,23 @@ test('권한: 비로그인·pending·member 거부, 양식 관리는 Owner만, H
   assert.equal((await call(editor, 'generate', { body: gen('employment', ['S1']), origin: false })).status, 403);
   assert.equal((await call(editor, 'nope', { method: 'GET' })).status, 404);
   assert.equal((await call(editor, 'generate', { method: 'GET' })).status, 405);
+});
+
+test('발급: 비공개 명부의 생년월일·성별·주소를 쓰고, 직접 입력값이 우선한다', async () => {
+  const priv = [{ employee_id: 'S1', birth_date: '1995-05-06', gender: '여', address: '합성시 합성로 3' }];
+  const editor = { role: 'editor_all', db: fakeDb({ roster: people, priv }), email: 'e@example.test' };
+  const filled = await call(editor, 'generate', { body: gen('employment', ['S1']) });
+  assert.equal(filled.status, 200);
+  assert.deepEqual(JSON.parse(decodeURIComponent(filled.headers.get('X-Certificate-Warnings'))), []);
+  const missing = await call({ ...editor, db: fakeDb({ roster: people }) }, 'generate', { body: gen('employment', ['S1']) });
+  const warn = JSON.parse(decodeURIComponent(missing.headers.get('X-Certificate-Warnings')));
+  assert.ok(warn.some(w => /주소가 비어/.test(w)) && warn.some(w => /생년월일이 없어/.test(w)));
+  const { generate } = await import('../../modules/certificates/service.js');
+  const input = { kind: 'employment', format: 'pdf', purpose: '합성', issuedOn: '2026-12-03', people: [{ id: 'S1', address: '직접 입력 주소' }] };
+  const seen = [];
+  const roster = new Map([[people[0].employee_id, people[0]]]);
+  await generate({ db: fakeDb({ roster: people }), role: 'editor_all', input, roster, priv: new Map([['S1', priv[0]]]), now }).then(r => seen.push(...r.warnings));
+  assert.deepEqual(seen, []);
 });
 
 test('발급: 단일 PDF, 여러 명 ZIP, 퇴사자 재직증명서·입사일 없음 거부, 이력에 개인 값 없음', async () => {

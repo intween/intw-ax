@@ -35,7 +35,7 @@ export default function IssueTab({ roster, owner, templates }) {
 
   return <section className="portal-card cert-card">
     <div className="portal-heading"><h2>발급</h2><Help label="발급">
-      <p>명부에서 사람을 고르고 증명서 종류·용도·발급일을 정합니다. 명부에 없는 생년월일·성별·주소는 아래에서 직접 입력하며, 입력하지 않은 값은 비워 둡니다. 주민등록번호는 뒷자리를 만들지 않고 앞 6자리와 성별 숫자만 표시합니다.</p>
+      <p>명부에서 사람을 고르고 증명서 종류·용도·발급일을 정합니다. 생년월일·성별·주소는 비공개 명부(Owner·관리자 전용)에 있으면 자동으로 채우고, 아래에 직접 입력하면 그 값을 우선합니다. 어디에도 없으면 비워 둡니다. 주민등록번호는 뒷자리를 만들지 않고 앞 6자리와 성별 숫자만 표시합니다.</p>
     </Help></div>
     {roster.error && <p className="portal-error" role="alert">{roster.error}</p>}
     {!people && !roster.error && <div className="portal-progress" role="status"><progress aria-label="명부 조회 중" /><span>명부 조회 중</span></div>}

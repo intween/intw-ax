@@ -44,12 +44,20 @@ export async function loadRoster(db, ids) {
   return byId;
 }
 
+/** 비공개 인적사항(생년월일·성별·주소). RLS로 Owner·전체관리자만 행이 보이고, 못 읽으면 빈 값으로 둔다(직접 입력 우선). */
+export async function loadPrivate(db, ids) {
+  try {
+    const { data, error } = await db.from('p2_people_private').select('employee_id,birth_date,gender,address').in('employee_id', ids);
+    return new Map(error || !Array.isArray(data) ? [] : data.map(r => [r.employee_id, r]));
+  } catch { return new Map(); }
+}
+
 const safe = s => s.replace(/[^0-9A-Za-z가-힣]/g, '');
 /**
  * 발급. role이 owner일 때만 HWPX(비공개 양식)와 직인을 쓴다.
  * 반환: { files:[{name,bytes,type}], warnings:[string], count }
  */
-export async function generate({ db, role, input, roster, now = new Date() }) {
+export async function generate({ db, role, input, roster, priv = new Map(), now = new Date() }) {
   const wantPdf = input.format !== 'hwpx', wantHwpx = input.format !== 'pdf', owner = role === 'owner';
   if (wantHwpx && !owner) throw new UserError('HWPX 양식 출력은 Owner만 사용할 수 있습니다. PDF를 선택하세요.', 403);
   let template = null, company = { ...store.defaultCompany }, seal = null;
@@ -69,14 +77,16 @@ export async function generate({ db, role, input, roster, now = new Date() }) {
     const hired = item.joinDate || row.hired_on || '', left = item.leaveDate || row.left_on || '';
     if (!hired) { problems.push(`${row.name}: 입사일이 없습니다. 입사일을 입력하세요.`); continue; }
     if (input.kind === 'career' && row.employment_status === '퇴사' && !left) { problems.push(`${row.name}: 퇴사일이 없습니다. 퇴사일을 입력하세요.`); continue; }
+    const p = priv.get(item.id) || {};
+    const birthDate = item.birthDate || p.birth_date || '', gender = item.gender || p.gender || '', address = item.address || p.address || '';
     let person;
     try {
-      person = buildPerson({ name: row.name, dept: item.dept || row.department, title: item.title || row.position, address: item.address,
-        joinDate: hired, leaveDate: input.kind === 'career' ? left : '', birthDate: item.birthDate, gender: item.gender, purpose: input.purpose, duty: item.duty },
+      person = buildPerson({ name: row.name, dept: item.dept || row.department, title: item.title || row.position, address,
+        joinDate: hired, leaveDate: input.kind === 'career' ? left : '', birthDate, gender, purpose: input.purpose, duty: item.duty },
       now, { issuedOn: input.issuedOn, kind: input.kind });
     } catch (e) { problems.push(`${row.name}: ${e.message}`); continue; }
-    if (!item.address) person.warn.push('주소가 비어 있습니다.');
-    if (!item.birthDate) person.warn.push('생년월일이 없어 주민등록번호란을 비웠습니다.');
+    if (!address) person.warn.push('주소가 비어 있습니다.');
+    if (!birthDate) person.warn.push('생년월일이 없어 주민등록번호란을 비웠습니다.');
     if (input.kind === 'career' && !item.duty) person.warn.push('담당업무가 비어 있습니다.');
     if (!input.purpose) person.warn.push('용도가 비어 있습니다.');
     const base = `${CERT_KINDS[input.kind]}_${safe(row.name)}_${person.issuedStamp}`;

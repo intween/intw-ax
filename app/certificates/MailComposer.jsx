@@ -100,7 +100,7 @@ export default function MailComposer({ mailEnabled, roster }) {
       <details className="cert-roster-mail" open={chosen.length > 0 || undefined}>
         <summary>명부에서 바로 발급해서 보내기</summary>
         <p className="muted">사람을 고르면 증명서 PDF를 자동으로 만들어 첨부하고, 수신자 이메일은 명부의 이메일로 채웁니다(수정 가능).
-          <Help label="명부에서 발급"><p>명부에 이메일이 없으면 비어 있으니 직접 입력하세요. 생년월일·성별·주소는 명부에 없으므로 필요하면 아래에서 입력합니다. 만든 PDF는 아래 목록에서 확인한 뒤 ‘메일 검토’로 이어집니다.</p></Help></p>
+          <Help label="명부에서 발급"><p>명부에 이메일이 없으면 비어 있으니 직접 입력하세요. 생년월일·성별·주소는 비공개 명부에서 자동으로 채우며, 아래에 입력하면 그 값을 우선합니다. 만든 PDF는 아래 목록에서 확인한 뒤 ‘메일 검토’로 이어집니다.</p></Help></p>
         {!roster?.people && <p className="muted">{roster?.error ?? '명부 조회 중'}</p>}
         {roster?.people && <>
           <div className="cert-grid">

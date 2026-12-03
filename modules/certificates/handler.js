@@ -49,7 +49,8 @@ export function createCertificateHandler(authenticate, checkOrigin, { now = () =
       if (action === 'generate') {
         const input = svc.parseGenerate(await request.json().catch(() => { throw new svc.UserError('요청 형식을 확인해 주세요.'); }), now());
         const roster = await svc.loadRoster(db, input.people.map(p => p.id));
-        const result = await svc.generate({ db, role, input, roster, now: now() });
+        const priv = await svc.loadPrivate(db, input.people.map(p => p.id));
+        const result = await svc.generate({ db, role, input, roster, priv, now: now() });
         const out = svc.pack(result);
         // 이력에는 누가·무슨 증명서를·몇 명에게만 남긴다(성명·주민번호 등 개인 값 없음). 실패해도 발급은 막지 않는다.
         await db.from('p2_certificate_log').insert({ issued_by: email ?? 'unknown', kind: input.kind, format: input.format, people_count: result.count, purpose: input.purpose || null }).then(() => {}, () => {});

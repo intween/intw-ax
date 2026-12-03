@@ -43,8 +43,15 @@ test('p2_charts aggregates only numeric amounts and honours the year range', asy
   await db.exec(`create schema p2_private; create role authenticated; create role anon;
     create table public.p2_performance (record_key text, title text, client text, issuer text, evidence_status text, year text, amount text, category text);
     create table public.p2_people (employee_id text, department text, position text, work_type text, employment_status text);`);
-  const sql = await readFile(new URL('../../supabase/migrations/20261203034204_p2_issuer_evidence.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('../../supabase/migrations/20261203040638_p2_people_private.sql', import.meta.url), 'utf8');
+  await db.exec(sql.slice(sql.indexOf('create function public.p2_amount_won'), sql.indexOf('-- 홈 요약')));
   await db.exec(sql.slice(sql.indexOf('create or replace function public.p2_charts')));
+  const won = async raw => (await db.query('select public.p2_amount_won($1) as v', [raw])).rows[0].v;
+  assert.equal(Number(await won('1,000,000')), 1000000);
+  assert.equal(Number(await won('100,000,000 중 30,000,000')), 30000000, "'중' 뒤 금액이 인트윈 몫");
+  assert.equal(Number(await won('50,000,000 (60%)')), 50000000, '괄호 비율은 무시');
+  assert.equal(await won('약 3억'), null);
+  assert.equal(await won(null), null);
   await db.exec(`insert into public.p2_performance values
     ('1','t','테스트기관A',null,'나라장터','2024','1,000,000','용역'), ('2','t',null,'테스트기관A','수기실적 발급완료','2025','2 000 000','용역'),
     ('3','t','','테스트기관B','계약금액이 낮아, 수기실적증명 미발행','2025','약 3억','물품'), ('4','t',null,null,null,'2025',null,null);

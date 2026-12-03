@@ -26,6 +26,11 @@ test('증명서 양식 버킷은 Owner만 읽고 쓰며, 발급 이력은 개인
     grant select, insert, update, delete on storage.objects to authenticated;
   `);
   for (const name of ['20261202093525_p2_portal.sql', '20261203012606_p2_workspace_roles.sql', '20261203023101_p2_certificate_templates.sql']) await db.exec(await read(name));
+  const parity = await read('20261203023138_p2_parity.sql');
+  await db.exec(parity.slice(parity.indexOf('create function p2_private.is_manager'), parity.indexOf('-- ── 입찰공고')));
+  const privSql = await read('20261203040638_p2_people_private.sql');
+  await db.exec(privSql.slice(0, privSql.indexOf('-- 금액')));
+  await db.exec('grant select, insert, update, delete on public.p2_people_private to authenticated'); // Supabase 기본 권한과 같게
   for (const { id, session, email } of who) {
     await db.query('insert into auth.users values ($1, $2, now(), null)', [id, email]);
     await db.query('insert into auth.sessions values ($1, $2, null)', [session, id]);
@@ -63,4 +68,21 @@ test('증명서 양식 버킷은 Owner만 읽고 쓰며, 발급 이력은 개인
   await assume(owner);
   assert.equal((await db.query('select * from public.p2_certificate_log')).rows.length, 2);
   assert.equal((await db.query('delete from storage.objects')).affectedRows, 1);
+
+  // 비공개 인적사항: Owner·전체관리자만 읽고 쓴다(합성 값).
+  await db.exec('reset role');
+  await db.query("insert into public.p2_people (employee_id, name, work_type, employment_status) values ('S9', '합성 사람', '상근', '재직') on conflict do nothing");
+  await db.query("insert into public.p2_people_private values ('S9', '1995-05-06', '여', '합성시 합성로 9')");
+  await assume(owner);
+  assert.equal((await db.query('select * from public.p2_people_private')).rows.length, 1);
+  await assume(who[1]);
+  assert.equal((await db.query('select * from public.p2_people_private')).rows.length, 1);
+  for (const other of [own, who[3]]) {
+    await assume(other);
+    assert.equal((await db.query('select * from public.p2_people_private')).rows.length, 0);
+    assert.equal((await db.query("update public.p2_people_private set address = 'x'")).affectedRows, 0);
+  }
+  await db.exec('reset role; set role anon');
+  await assert.rejects(db.query('select * from public.p2_people_private'), { code: '42501' });
+  await db.exec('reset role');
 });
