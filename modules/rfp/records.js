@@ -3,9 +3,9 @@ import { UserError } from './service.js';
 const specs = {
   staff: {
     table: 'p2_people', key: 'employee_id',
-    columns: 'employee_id,name,department,position,work_type,employment_status,hired_on,employment_period,education_school,education_major,education_degree',
+    columns: 'employee_id,name,department,position,email,work_type,employment_status,hired_on,employment_period,education_school,education_major,education_degree',
     map: (row) => ({
-      id: row.employee_id, name: row.name, department: row.department, position: row.position,
+      id: row.employee_id, name: row.name, department: row.department, position: row.position, email: row.email || undefined,
       employed: row.employment_status === '재직', workType: row.work_type, career: row.employment_period, careerVerified: false,
       hiredOn: row.hired_on, educationSchool: row.education_school, educationMajor: row.education_major, educationDegree: row.education_degree,
     }),
@@ -14,12 +14,43 @@ const specs = {
     table: 'p2_performance', key: 'record_key',
     columns: 'record_key,title,client,issuer,year,amount,category,started_on,ended_on,contract_on,contract_period,note',
     map: (row) => ({
-      id: row.record_key, taskName: row.title, client: row.client, issuer: row.issuer, year: row.year,
+      id: row.record_key, taskName: row.title, client: row.client || row.issuer, issuer: row.issuer, year: row.year,
       period: row.contract_period, amount: row.amount, field: row.category, summary: row.note,
       startDate: row.started_on ?? row.contract_on, endDate: row.ended_on,
     }),
   },
 };
+
+/** 만 나이(기준일 today). 생년월일이 없거나 이상하면 undefined. */
+export function ageOn(birth, today = new Date()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(birth || ''));
+  if (!m) return undefined;
+  let age = today.getFullYear() - Number(m[1]);
+  if (today.getMonth() + 1 < Number(m[2]) || (today.getMonth() + 1 === Number(m[2]) && today.getDate() < Number(m[3]))) age--;
+  return age >= 0 && age < 120 ? age : undefined;
+}
+/**
+ * 채우기 전용 보강: 휴대전화(p2_people.phone, 없으면 p2_people_private.phone)와 만 나이(p2_people_private.birth_date).
+ * 생년월일은 관리자만 읽을 수 있어(RLS) 못 읽으면 나이를 비워 두고 alerts로 알린다. 이 값은 Claude에도 화면에도 보내지 않는다.
+ */
+export async function enrichStaff(db, staff, today = new Date()) {
+  const ids = staff.map(p => p.id);
+  const notes = { age: false, phone: false };
+  if (!ids.length) return notes;
+  const pick = async (table, columns) => { try { const { data, error } = await db.from(table).select(columns).in('employee_id', ids); return error ? null : data; } catch { return null; } };
+  let phones = await pick('p2_people', 'employee_id,phone');
+  if (!phones) phones = await pick('p2_people_private', 'employee_id,phone');
+  const privateRows = await pick('p2_people_private', 'employee_id,birth_date');
+  const phone = new Map((phones || []).map(r => [r.employee_id, r.phone])), birth = new Map((privateRows || []).map(r => [r.employee_id, r.birth_date]));
+  for (const p of staff) {
+    if (phone.get(p.id)) p.phone = String(phone.get(p.id));
+    const age = ageOn(birth.get(p.id), today);
+    if (age !== undefined) p.age = age;
+  }
+  notes.age = staff.some(p => p.age === undefined);
+  notes.phone = staff.some(p => !p.phone);
+  return notes;
+}
 
 async function readRecords(db, kind, ids) {
   if (ids?.length === 0) return [];
@@ -67,12 +98,15 @@ export async function rfpRecords(db, action, input) {
     if (!data.hired_on) throw new UserError('명부에 입사일을 입력한 뒤 발급하세요.');
     return { person: data };
   }
-  if (!['candidates', 'fill', 'recommend', 'org'].includes(action)) return {};
+  if (!['candidates', 'fill', 'team-plan', 'recommend', 'org', 'evaluate'].includes(action)) return {};
+  const picked = action === 'fill' || action === 'team-plan';
+  if (action === 'evaluate') return { staff: [], performance: [], pool: await readRecords(db, 'performance', null) };
   const [staff, performance, pool] = await Promise.all([
-    readRecords(db, 'staff', action === 'fill' ? requestedIds(input, 'staffIds') : null),
-    action === 'org' ? [] : readRecords(db, 'performance', action === 'fill' ? requestedIds(input, 'performanceIds') : null),
+    readRecords(db, 'staff', picked ? requestedIds(input, 'staffIds') : null),
+    action === 'org' ? [] : readRecords(db, 'performance', picked ? requestedIds(input, 'performanceIds') : null),
     // 채우기: 사람별 '주요 수행실적'을 고를 때 회사 실적 전체에서 제안요청서와 비슷한 것을 찾는다.
-    action === 'fill' ? readRecords(db, 'performance', null) : [],
+    picked ? readRecords(db, 'performance', null) : [],
   ]);
-  return { staff, performance, pool };
+  const notes = picked && staff.length ? await enrichStaff(db, staff) : null;
+  return { staff, performance, pool, notes };
 }

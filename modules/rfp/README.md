@@ -6,6 +6,8 @@
 - `hwpx.js`, `requirements.js` — HWPX 분석, 요구사항 위치 표시, 채우기 및 재열기 검증
 - `compare.js`, `comparePdf.js` — 본문 개정 비교와 한국어 PDF
 - `recommend.js`, `ai.js` — 실적·인력 순위와 규칙 기반 조직도. 포털에서는 외부 AI 호출을 허용하지 않는다.
+- `evaluation.js` — 제안요청서 평가기준(수행실적 배점) 해석, 점수가 높은 실적 조합 선택, 체크 변경 시 점수 재계산(순수 함수, 화면과 서버 공용)
+- `team-plan.js`, `ai-plan.js` — 조직도 작성안(PM·부문·담당업무·주요업무 수행능력). 수행능력 문구는 사업명 없이 담당업무에 맞춰 쓰며 Claude에는 S/P 번호만 보낸다.
 - `certificate.js`, `documents.js` — 재직증명서와 입력한 서류의 유효기간 계산
 - `inventory.js` — 기존 Apps Script 기능별 이식 현황
 

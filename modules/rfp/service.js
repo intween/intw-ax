@@ -1,5 +1,5 @@
 /** API 라우트가 호출하는 액션 모음. 요청 파싱·검증·응답 형태를 한곳에 둔다(테스트 가능). */
-import { analyzeHwpx, fillHwpx, orgLayout } from './hwpx.js';
+import { analyzeHwpx, fillHwpx, orgLayout, periodText } from './hwpx.js';
 import { extractSubmissionRequirements } from './requirements.js';
 import { extractText } from './text.js';
 import { compareTexts } from './compare.js';
@@ -8,6 +8,7 @@ import { recommendForRfp, recommendPeople } from './recommend.js';
 import { buildRuleBasedOrg } from './ai.js';
 import { applyTeamPlan, ruleTeamPlan, sanitizeTeamPlan } from './team-plan.js';
 import { aiPlanEnabled, aiTeamPlan } from './ai-plan.js';
+import { buildCandidates, explain, parseEvaluation, sanitizeCriteria, scoreSelection, selectBest } from './evaluation.js';
 import { buildPerson, renderCertificate } from './certificate.js';
 import { evaluateDocuments } from './documents.js';
 import { applyPlan, chunkUnits, outlineOf, planUnits } from '../plan/doc.js';
@@ -28,6 +29,64 @@ function json(form, key, fallback) {
   try { return JSON.parse(raw); } catch { throw new UserError(`${key} 값이 올바르지 않습니다.`); }
 }
 const b64 = bytes => Buffer.from(bytes).toString('base64');
+/** 사업 성격(분야) 판정용: 파일 이름과 본문 머리말. */
+const topicOf = (name, text) => [String(name || '').replace(/\.(hwpx?|pdf)$/i, '').replace(/제안\s*요청서/g, ' ').trim(), String(text || '').split(/\n/).slice(0, 6).join(' ').slice(0, 200)].filter(Boolean).join(' ');
+
+/** 제안요청서 본문에서 사업명. '사업명' 칸 다음 줄 → 「…」 인용 → 파일 이름 순. */
+export function projectNameOf(text, name = '') {
+  const lines = String(text || '').split('\n').map(l => l.trim()).filter(Boolean);
+  const clean = v => String(v || '').replace(/[「」『』]/g, '').replace(/\s+/g, ' ').trim();
+  const i = lines.findIndex(l => /^사업\s*명$/.test(l));
+  if (i >= 0 && lines[i + 1] && clean(lines[i + 1]).length >= 4) return clean(lines[i + 1]).slice(0, 150);
+  const quoted = lines.map(l => /[「『]([^」』]{6,120})[」』]/.exec(l)?.[1]).find(Boolean);
+  return clean(quoted || String(name).replace(/\.(hwpx?|pdf)$/i, '').replace(/제안\s*요청서/g, ''));
+}
+/** 사업기간('계약체결일 ~ 2027.1.31.'). 없으면 빈 글. */
+export function periodOf(text) {
+  const lines = String(text || '').split('\n').map(l => l.trim()).filter(Boolean);
+  const i = lines.findIndex(l => /^사업\s*기간$/.test(l));
+  const raw = i >= 0 ? lines[i + 1] : /사업\s*기간\s*[:：]\s*([^\n]{4,40})/.exec(String(text || ''))?.[1];
+  return String(raw || '').replace(/[∼～]/g, '~').replace(/\s*~\s*/g, ' ~ ').trim().slice(0, 60);
+}
+const FIELD_LABEL = { age: '연령', phone: '휴대전화', email: '이메일', certificates: '자격증', education: '학력', educationGraduate: '학력', careerYears: '해당분야 근무경력', career: '경력(채울 실적 없음)', department: '소속', position: '직위', amount: '계약금액', client: '발주처', period: '사업기간', taskName: '사업명', participation: '참여구분', participationPeriod: '사업참여기간', capability: '주요업무 수행능력', role: '담당업무' };
+/** 채우지 못해 빈칸으로 둔 값을 사람별로 묶어 '확인할 것' 글로. */
+export function checksOf(missing, staff, performance, notes) {
+  const who = new Map([...staff.map(p => [String(p.id), p.name]), ...performance.map(p => [String(p.id), p.taskName])]);
+  const by = new Map();
+  for (const m of missing || []) { if (!FIELD_LABEL[m.field]) continue; const set = by.get(m.id) || new Set(); set.add(FIELD_LABEL[m.field]); by.set(m.id, set); }
+  const out = [...by].map(([id, set]) => `${who.get(String(id)) || '항목'}: ${[...set].join(', ')} — 비워 두었습니다`);
+  if (notes?.age) out.unshift('연령: 생년월일을 읽을 수 있는 권한(관리자)이 없거나 명부에 생년월일이 없어 비워 두었습니다.');
+  if (notes?.phone) out.push('휴대전화: 명부에 없는 인원이 있어 비워 두었습니다.');
+  return out;
+}
+/** 사람별 경력(그 사람 입사 후 연도의 회사 실적, 제안요청서와 비슷한 순). */
+function projectsFor(person, works, plan) {
+  const since = Number(String(person.hiredOn || '').slice(0, 4)) || 0;
+  const role = plan.members?.[person.id]?.role || '';
+  return works.filter(w => w?.taskName && (!since || !Number(w.year) || Number(w.year) >= since)).slice(0, 12)
+    .map(w => ({ name: w.taskName, period: periodText(w, 'month').replace(/\n/g, ''), role, client: w.client || w.issuer || '' }));
+}
+/** 작성안: 화면이 보낸(편집한) 것이 있으면 그대로, 없으면 규칙 → Claude 순으로 만든다. */
+async function buildPlan(form, { name, bytes, text = '', works }, { staff, performance }) {
+  const given = sanitizeTeamPlan(json(form, 'plan', null), staff);
+  if (given) {
+    // 작성안을 만든 뒤 인력 선택이 바뀌었으면, 빠진 사람은 규칙 값으로 채운다.
+    const missing = staff.filter(p => !given.members[p.id]);
+    if (missing.length) given.members = { ...ruleTeamPlan(staff, [], { topic: given.topic }).members, ...given.members };
+    return given;
+  }
+  const { unitSlots, unitNames } = orgLayout(bytes, { fileName: name });
+  const topic = topicOf(name, text);
+  let plan = ruleTeamPlan(staff, works, { unitSlots, unitNames, topic });
+  if (staff.length && aiPlanEnabled() && form.get('ai') !== '0') {
+    try {
+      plan = await aiTeamPlan({ rfpText: text, staff, performance: works, base: plan, unitSlots, unitNames, topic });
+    } catch {
+      plan.notes = [...plan.notes, 'AI 작성안을 만들지 못해 규칙 기반 작성안을 썼습니다.'];
+    }
+  }
+  return plan;
+}
 
 export const actions = {
   async status() { return { ai: { enabled: aiPlanEnabled() }, limits: { uploadBytes: MAX_UPLOAD }, formats: { fill: ['hwpx'], text: ['hwp', 'hwpx', 'pdf'] } }; },
@@ -36,35 +95,50 @@ export const actions = {
     const analysis = analyzeHwpx(bytes, { fileName: name });
     const requirements = extractSubmissionRequirements(bytes, { fileName: name });
     const { text } = await extractText(name, bytes);
-    return { analysis, requirements, recommendationText: text.slice(0, 10000), aiPlan: aiPlanEnabled() };
+    return { analysis, requirements, recommendationText: text.slice(0, 10000), aiPlan: aiPlanEnabled(), evaluation: parseEvaluation(text) };
   },
-  async fill(form, { staff, performance, pool = [] }) {
+  async fill(form, { staff, performance, pool = [], notes = null }) {
     const { name, bytes } = await fileBytes(form, 'file');
-    // 작성안: 검증 단계에서 만든 것을 다시 받으면 그대로 쓰고(같은 결과), 없으면 규칙 → Claude 순으로 만든다.
-    let plan = sanitizeTeamPlan(json(form, 'plan', null), staff);
-    if (!plan) {
-      const { unitSlots, unitNames } = orgLayout(bytes, { fileName: name });
-      const { text } = staff.length ? await extractText(name, bytes) : { text: '' };
-      // 사람별 주요 실적 후보: 회사 실적 중 이 제안요청서와 비슷한 순(없으면 선택한 실적).
-      const similar = pool.length ? recommendForRfp({ name, body: text, performances: pool, staff: [] }).matches : [];
-      const byId = new Map(pool.map(p => [p.id, p]));
-      const works = similar.length ? similar.map(m => byId.get(m.id) || m).slice(0, 12) : performance;
-      plan = ruleTeamPlan(staff, works, { unitSlots, unitNames });
-      if (staff.length && aiPlanEnabled() && form.get('ai') !== '0') {
-        try {
-          plan = await aiTeamPlan({ rfpText: text, staff, performance: works, base: plan, unitSlots, unitNames });
-        } catch {
-          plan.notes = [...plan.notes, 'AI 작성안을 만들지 못해 규칙 기반 작성안을 썼습니다.'];
-        }
-      }
-    }
-    const out = fillHwpx(bytes, { fileName: name, mappings: json(form, 'mappings', undefined), staff: applyTeamPlan(staff, plan), performance, team: plan });
-    const { verification, ...rest } = out.report;
-    const summary = { ...rest, verification: { matchedStaffIds: verification.matchedStaffIds, matchedPerformanceIds: verification.matchedPerformanceIds, missingStaffIds: verification.missingStaffIds, missingPerformanceIds: verification.missingPerformanceIds, checkedCells: verification.checkedCells, missingFields: verification.missingFields } };
+    const { text } = staff.length || performance.length ? await extractText(name, bytes) : { text: '' };
+    // 사람별 주요 실적 후보: 회사 실적 중 이 제안요청서와 비슷한 순(없으면 선택한 실적).
+    const similar = pool.length ? recommendForRfp({ name, body: text, performances: pool, staff: [] }).matches : [];
+    const byId = new Map(pool.map(p => [p.id, p]));
+    const works = similar.length ? similar.map(m => byId.get(m.id) || m).slice(0, 12) : performance;
+    const plan = await buildPlan(form, { name, bytes, text, works }, { staff, performance });
+    const projectName = String(form.get('projectName') || '').trim().slice(0, 150) || projectNameOf(text, name);
+    const applied = applyTeamPlan(staff, plan).map(p => ({ ...p, projects: projectsFor(p, works, plan) }));
+    const out = fillHwpx(bytes, { fileName: name, mappings: json(form, 'mappings', undefined), staff: applied, performance, team: plan, projectName, period: periodOf(text) });
+    const { verification, missing: missingValues, ...rest } = out.report;
+    const summary = { ...rest, checks: checksOf(missingValues, staff, performance, notes), sensitive: staff.some(p => p.age !== undefined || p.phone || p.email), verification: { matchedStaffIds: verification.matchedStaffIds, matchedPerformanceIds: verification.matchedPerformanceIds, missingStaffIds: verification.missingStaffIds, missingPerformanceIds: verification.missingPerformanceIds, checkedCells: verification.checkedCells, missingFields: verification.missingFields } };
     // 일부 인력·실적이 서식에 다 들어가지 않아도 파일은 내준다. 빠진 사람은 경고로 알린다.
     const missing = staff.filter(p => verification.missingStaffIds.includes(String(p.id))).map(p => p.name).filter(Boolean);
     if (missing.length) summary.warnings = [`서식에 자리가 없어 넣지 못한 인력: ${missing.slice(0, 10).join(', ')}${missing.length > 10 ? ` 외 ${missing.length - 10}명` : ''}. 한컴에서 행을 추가해 주세요.`, ...summary.warnings];
     return { fileName: out.fileName, report: summary, plan, downloadBlocked: false, dataBase64: form.get('preview') === '1' ? null : b64(out.bytes) };
+  },
+  // 조직도 설정 화면용: 채우기 전에 작성안(PM·부문·담당업무)만 만들어 돌려준다.
+  async 'team-plan'(form, { staff, performance, pool = [] }) {
+    const { name, bytes } = await fileBytes(form, 'file');
+    if (!staff.length) throw new UserError('인력을 한 명 이상 선택하세요.');
+    const form2 = new FormData(); form2.set('ai', form.get('ai') ?? '1');
+    const { text } = await extractText(name, bytes);
+    const similar = pool.length ? recommendForRfp({ name, body: text, performances: pool, staff: [] }).matches : [];
+    const byId = new Map(pool.map(p => [p.id, p]));
+    const works = similar.length ? similar.map(m => byId.get(m.id) || m).slice(0, 12) : performance;
+    return { plan: await buildPlan(form2, { name, bytes, text, works }, { staff, performance }), ai: aiPlanEnabled() };
+  },
+  // 평가기준 분석: 화면이 보낸 평가요소(원문에서 읽은 것)로 우리 실적 전체를 채점하고 가장 높은 점수의 조합을 고른다.
+  async evaluate(body, { pool = [] }) {
+    if (!body || typeof body !== 'object' || !Array.isArray(body.criteria)) throw new UserError('평가요소가 필요합니다.');
+    const criteria = sanitizeCriteria(body.criteria);
+    const topic = topicOf(body.name, body.body);
+    const { candidates, field } = buildCandidates(pool, topic);
+    const selectedIds = selectBest(criteria, candidates, { cap: Math.min(30, Math.max(1, Number(body.cap) || 10)) });
+    const result = scoreSelection(criteria, candidates, selectedIds);
+    // 화면에 보낼 후보는 비슷한 것, 선택된 것, 금액이 큰 것 위주로 줄인다.
+    const keep = new Set(selectedIds), rank = [...candidates].sort((a, b) => b.score - a.score || (b.amount || 0) - (a.amount || 0));
+    const all = criteria.some(c => c.requireSimilar === false);
+    const shown = rank.filter(c => keep.has(c.id) || c.similar || all).slice(0, 80);
+    return { field, criteria, candidates: shown, selectedIds, result, explanation: explain(criteria, result, { totalPoints: Number(body.totalPoints) || null }) };
   },
   async text(form) {
     const { name, bytes } = await fileBytes(form, 'file');
@@ -119,4 +193,4 @@ export const actions = {
     return { fileName: `${title || name.replace(/(_변환)?\.hwpx$/i, '')}_세부계획안_${stamp}.hwpx`, report: out.report, dataBase64: b64(out.bytes) };
   },
 };
-export const FORM_ACTIONS = new Set(['analyze', 'fill', 'text', 'compare', 'certificate', 'plan-units', 'plan-apply']);
+export const FORM_ACTIONS = new Set(['analyze', 'fill', 'team-plan', 'text', 'compare', 'certificate', 'plan-units', 'plan-apply']);

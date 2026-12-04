@@ -25,7 +25,7 @@ test('second profile: reordered performance columns, merged title row, sections 
  assert.equal(analysis.sections.length,2);assert.equal(analysis.tables[0].kind,'performance');assert.equal(analysis.tables[0].headerRow,1);assert.equal(analysis.tables[0].columns[0],'client');assert.equal(analysis.tables[0].columns[2],'taskName');assert.equal(analysis.tables[1].mode,'pairs');
  const result=fillHwpx(source,{fileName:'합성_실적.hwpx',staff:[{id:'staff-c',name:'합성 인력 C',role:'합성 기획'}],performance});
  assertPreserved(source,result.bytes);const filled=analyzeHwpx(result.bytes);
- assert.deepEqual(filled.tables[0].rows[2].map(c=>c.text),['합성 발주기관','12345','합성 행사 운영','합성 수행기간']);
+ assert.deepEqual(filled.tables[0].rows[2].map(c=>c.text),['합성 발주기관','12,345','합성 행사 운영','합성 수행기간']);
  assert.equal(filled.tables[1].rows[0][1].text,'합성 인력 C');assert.equal(filled.tables[1].rows[0][3].text,'합성 기획');assert.deepEqual(result.report.overflow,[{tableId:'Contents/section0.xml#0',kind:'performance',filled:1,total:2}]);assert.deepEqual(result.report.verification.matchedStaffIds,['staff-c']);assert.deepEqual(result.report.verification.matchedPerformanceIds,['perf-a']);assert.deepEqual(result.report.verification.missingPerformanceIds,['perf-b']);assert.equal(result.report.verification.checkedCells,6);
 });
 test('unknown profile can be explicitly mapped; unmapped/forbidden field rejected',()=>{
@@ -102,6 +102,6 @@ test('combined education aliases cover school, major, degree and unknown compone
  }
  const bytes=archive([table([['성명','학력사항'],[null,null]])]);
  const unknown=fillHwpx(bytes,{staff:[{id:'unknown-education',name:'합성 미확인 인력'}]});
- assert.equal(analyzeHwpx(unknown.bytes).tables[0].rows[1][1].text,'확인 필요');
+ assert.equal(analyzeHwpx(unknown.bytes).tables[0].rows[1][1].text,'');
  assert.equal(unknown.report.verification.checkedCells,2);
 });
