@@ -44,7 +44,7 @@ test('INTLAS people: directory is public-fields only, self-edit is whitelisted, 
     ('T-2',$2,'라마바','개발팀','대리','상근','재직',null,'INTW-0002'),
     ('T-3',null,'퇴사자','개발팀','사원','상근','퇴사',null,'INTW-0003')`, [a_email, b_email]);
   await db.exec(`insert into p2_people_private (employee_id, phone) values ('T-1','010-9999-0000')`);
-  await db.exec(await read('2026120400xxxx_intlas_people.sql'));
+  await db.exec(await read('20261204030951_intlas_people.sql'));
   for (const { id, session, email } of people) {
     await db.query('insert into auth.users values ($1,$2,now(),null)', [id, email]);
     await db.query('insert into auth.sessions values ($1,$2,null)', [session, id]);

@@ -99,7 +99,7 @@ begin
   if not p2_private.is_active() then raise insufficient_privilege; end if;
   if not (p2_private.is_manager() or p2_private.is_current(person)) then return; end if;
   return query
-  select f.record_key, f.title, f.client, f.year, f.category, f.contract_period
+  select f.record_key, f.title, coalesce(nullif(f.client, ''), f.issuer), f.year, f.category, f.contract_period
   from public.p2_performance f join public.p2_people p on lower(f.owner_email) = p.email
   where p.employee_id = person order by f.year desc nulls last, f.record_key limit 200;
 end;

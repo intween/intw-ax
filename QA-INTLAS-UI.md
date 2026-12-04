@@ -11,7 +11,7 @@
 6. **문서 출력 `/output`**: 재직/경력증명서, 명부·실적 엑셀, 제안서 서식 결과·세부계획안·PPT 초안, 작업함, 내 활동 기록을 큰 카드 버튼으로. 권한 없는 항목은 흐리게 + 안내.
 7. 옛 주소 `/?view=people|performance|profile|access`, `/organization`는 새 주소로 자동 이동(`/mail`은 기존대로).
 
-## DB (감독자가 적용) — `supabase/migrations/2026120400xxxx_intlas_people.sql`
+## DB (감독자가 적용) — `supabase/migrations/20261204030951_intlas_people.sql`
 `p2_people`에 `phone, photo_path, sort_order` 추가 · 표 `p2_people_career`(경력·자격·교육·수상, RLS: 본인 또는 관리자) · `p2_directory()`(활동 사용자에게 공개 항목만, 퇴사자는 관리자만) · `p2_update_own_profile(person, patch)`(허용 항목 화이트리스트, 사진 이름 고정) · `p2_reorder_people(moves)`(관리자만) · 비공개 버킷 `p2-profile-photos`(1MB, image/jpeg, 보기=활동 사용자, 쓰기=본인 이름·관리자).
 **적용 순서/주의**: 기존 `p2_parity`(is_manager/is_active) 뒤에 적용. 파일명의 `xxxx`는 실제 타임스탬프로 변경. 감독자가 추가할 `access_no, employee_no, person_key` 열은 이 파일에 없음(프로필은 `select *`라 열이 생기면 자동 표시). `p2_reveal_rrn(person text)` 도 별도(없으면 UI가 “준비 중”).
 
