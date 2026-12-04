@@ -2,9 +2,11 @@
 
 import { useId, useState } from 'react';
 
-// 의존성 없는 SVG 차트. 한 가지 색 계열 + 회색, 색에만 의존하지 않도록 값과 범례 텍스트를 함께 표시한다.
-export const SHADES = ['#244b86', '#4c76b3', '#7f9fcc', '#b0c4e0', '#6b7a90', '#aab4c3', '#d5dbe4'];
+// 의존성 없는 SVG 차트. 색은 globals.css 맨 위의 --chart-* 변수 한 곳에서만 정한다(파랑 → 네이비 → 연한 파랑 → 회색).
+// 단색 평면 채우기만 쓰고, 색에만 의존하지 않도록 값과 범례 텍스트를 함께 표시한다.
+export const SHADES = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)', 'var(--chart-6)', 'var(--chart-7)'];
 const shade = (i) => SHADES[i % SHADES.length];
+const num = (v) => Number(v).toLocaleString('ko-KR');
 
 function Table({ caption, head, rows }) {
   return <div className="cc-sr"><table><caption>{caption}</caption>
@@ -33,7 +35,7 @@ function useActive() {
 }
 
 /** 세로 막대. rows: [{label, value, detail?}] */
-export function BarChart({ rows, label, valueLabel = (v) => `${v}건`, axisLabel = (v) => v }) {
+export function BarChart({ rows, label, valueLabel = (v) => `${num(v)}건`, axisLabel = (v) => num(Math.round(v)) }) {
   const { active, bind } = useActive();
   if (!rows.length) return <ChartEmpty />;
   const W = 480, H = 220, pad = { l: 40, r: 8, t: 14, b: 28 };
@@ -50,7 +52,7 @@ export function BarChart({ rows, label, valueLabel = (v) => `${v}건`, axisLabel
         const x = pad.l + step * i + (step - bw) / 2;
         return <g key={r.label} {...bind(i)} aria-label={`${r.label} ${valueLabel(r.value)}`} className="cc-hit">
           <rect x={pad.l + step * i} y={pad.t} width={step} height={H - pad.t - pad.b} fill="transparent" />
-          <rect x={x} y={y(r.value)} width={bw} height={Math.max(0, H - pad.b - y(r.value))} rx="3" fill={active === i ? '#162f56' : shade(0)} />
+          <rect x={x} y={y(r.value)} width={bw} height={Math.max(0, H - pad.b - y(r.value))} rx="2" style={{ fill: active === i ? 'var(--chart-accent)' : 'var(--chart-1)' }} />
           <text x={x + bw / 2} y={y(r.value) - 4} textAnchor="middle" className="cc-val">{valueLabel(r.value)}</text>
           <text x={x + bw / 2} y={H - 9} textAnchor="middle" className="cc-axis">{r.label}</text>
         </g>;
@@ -62,7 +64,7 @@ export function BarChart({ rows, label, valueLabel = (v) => `${v}건`, axisLabel
 }
 
 /** 가로 막대(순위). rows: [{label, value, detail?}] */
-export function HBarChart({ rows, label, valueLabel = (v) => `${v}건` }) {
+export function HBarChart({ rows, label, valueLabel = (v) => `${num(v)}건` }) {
   const { active, bind } = useActive();
   if (!rows.length) return <ChartEmpty />;
   const max = Math.max(...rows.map((r) => r.value), 1);
@@ -92,7 +94,7 @@ export function DonutChart({ rows, label, unit = '건', center }) {
       <g transform="rotate(-90 70 70)">
         {rows.map((r, i) => {
           const len = (r.value / total) * C;
-          const el = <circle key={r.label} cx="70" cy="70" r={R} fill="none" stroke={shade(i)} strokeWidth={active === i ? 26 : 22}
+          const el = <circle key={r.label} cx="70" cy="70" r={R} fill="none" style={{ stroke: shade(i) }} strokeWidth={active === i ? 26 : 22}
             strokeDasharray={`${Math.max(0, len - (rows.length > 1 ? 1.5 : 0))} ${C}`} strokeDashoffset={-offset} {...bind(i)} className="cc-hit"
             aria-label={`${r.label} ${r.value}${unit} ${Math.round((r.value / total) * 100)}%`} />;
           offset += len;
@@ -104,7 +106,7 @@ export function DonutChart({ rows, label, unit = '건', center }) {
     </svg>
     <ul className="cc-legend">
       {rows.map((r, i) => <li key={r.label} {...bind(i)} className={active === i ? 'on' : ''}>
-        <i style={{ background: shade(i) }} aria-hidden="true" /><span>{r.label}</span><b>{r.value.toLocaleString('ko-KR')}{unit} · {Math.round((r.value / total) * 100)}%</b>
+        <i style={{ background: shade(i) }} aria-hidden="true" /><span>{r.label}</span><b>{num(r.value)}{unit} · {Math.round((r.value / total) * 100)}%</b>
       </li>)}
     </ul>
     <Table caption={label} head={['항목', unit, '비율']} rows={rows.map((r) => [r.label, r.value, `${Math.round((r.value / total) * 100)}%`])} />

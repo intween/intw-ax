@@ -114,7 +114,7 @@ export function PeopleCharts() {
     <Status state={state} />
     {d && (total === 0 ? <ChartEmpty>재직 중인 인력 데이터가 없습니다.</ChartEmpty> : <div className="cc-grid-wrap">
       <ChartCard title="부서별 인원" takeaway={dept[0] ? `재직 ${total}명, 가장 큰 부서는 ${dept[0].label} (${dept[0].count}명)` : ''}>
-        <HBarChart rows={deptTop.map((r) => ({ label: r.label, value: r.count }))} valueLabel={(v) => `${v}명`} label={describeSeries('부서별 인원', deptTop, '명')} />
+        <HBarChart rows={deptTop.map((r) => ({ label: r.label, value: r.count }))} valueLabel={(v) => `${v.toLocaleString("ko-KR")}명`} label={describeSeries('부서별 인원', deptTop, '명')} />
       </ChartCard>
       <ChartCard title="상근·비상근" takeaway={shareTakeaway(work, '명', '재직자')}>
         <DonutChart rows={work.map((r) => ({ label: r.label, value: r.count }))} unit="명" center="재직자" label={describeSeries('상근·비상근', work, '명')} />
