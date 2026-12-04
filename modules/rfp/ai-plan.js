@@ -16,7 +16,7 @@ const SYSTEM = `당신은 한국 공공기관 입찰 제안서의 '과업수행 
 - 사람마다 담당업무: 좁은 서식 칸에 들어갈 짧은 말(8자 이내, 예: '총괄(PM)', '프로그램 운영', '온라인 홍보').
 - 구분: 상근이면 '전담', 비상근이면 '참여'가 기본입니다. 제안요청서가 전담 인원 수를 요구하면 그에 맞춥니다.
 - 주요 수행실적(main_work): 그 사람의 입사 후 연도인 실적 중 담당업무와 가까운 것 최대 2개(P 번호).
-- 주요업무 수행능력(capability): 그 사람이 '이 사업'에서 맡는 담당업무에 맞춘 역량 설명 한 줄(공백 포함 18자 이내의 짧은 구). 예: 총괄 PM → '행사 운영 총괄·일정 관리'. 사업명·실적명·기관명·'외 N건'을 쓰지 않고, 제안요청서의 과업 성격에 맞는 일을 적습니다.
+- 주요업무 수행능력(capability): 그 사람이 '이 사업'에서 맡는 담당업무에 맞춘 역량 설명 한 줄(공백 포함 12자 이내의 짧은 구). 예: 총괄 PM → '행사 운영 총괄'. 사업명·실적명·기관명·'외 N건'을 쓰지 않고, 제안요청서의 과업 성격에 맞는 일을 적습니다.
 주어진 사람·실적 번호 밖의 인물이나 실적, 경력·자격을 지어내지 않습니다. 근거가 부족하면 notes에 확인할 점을 짧게 적습니다.`;
 
 const SCHEMA = {
@@ -35,7 +35,7 @@ const SCHEMA = {
 /** Claude가 쓴 수행능력 글을 다듬는다. 실적 제목이 그대로 들어 있거나 비었으면 null(규칙 문구로 대신한다). */
 export function cleanCapability(raw, performance = []) {
   const text = String(raw || '').replace(/[\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
-  if (text.length < 4 || text.length > 24 || /외\s*\d+\s*건/.test(text)) return null;
+  if (text.length < 4 || text.length > 14 || /외\s*\d+\s*건/.test(text)) return null;
   const compact = text.replace(/\s/g, '');
   const titles = performance.map(p => String(p.taskName || '').replace(/^\s*(?:20|19)\d{2}\s*(?:년도|년)?\s*/, '').replace(/\s/g, '')).filter(t => t.length >= 6);
   return titles.some(t => compact.includes(t)) ? null : text;

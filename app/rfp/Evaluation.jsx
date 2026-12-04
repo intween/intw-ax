@@ -9,7 +9,8 @@ import { eligibleFor, explain, reasonFor, scoreSelection } from '../../modules/r
 export function EvalPanel({ data, parsed, disabled, onApply }) {
   const { criteria, candidates } = data;
   const [checked, setChecked] = useState(() => new Set(data.selectedIds));
-  const [open, setOpen] = useState({});
+  const [open, setOpen] = useState({}), [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
   const ids = [...checked];
   const now = useMemo(() => new Date(), []);
   const result = useMemo(() => scoreSelection(criteria, candidates, ids, { now }), [criteria, candidates, ids.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -24,15 +25,18 @@ export function EvalPanel({ data, parsed, disabled, onApply }) {
       <span className="rfp-bar"><i style={{ width: `${criteria.length ? result.percent : 0}%` }} /></span>
       <small className="muted">실적 {checked.size}건 선택</small>
     </div>
+    <input type="search" className="rfp-search" placeholder="후보 실적 검색" aria-label="후보 실적 검색" value={query} onChange={e => setQuery(e.target.value)} />
     <ul className="rfp-eval-why">{lines.map((line, i) => <li key={i}>{line}</li>)}</ul>
     {result.per.map((p, i) => {
       const c = criteria[i];
-      const pool = candidates.filter(cand => eligibleFor(c, cand, now)).sort((a, b) => (checked.has(b.id) - checked.has(a.id)) || b.score - a.score);
+      const pool = candidates.filter(cand => eligibleFor(c, cand, now) && `${cand.taskName} ${cand.client}`.toLowerCase().includes(q)).sort((a, b) => (checked.has(b.id) - checked.has(a.id)) || b.score - a.score);
+      const setMany = (list, on) => setChecked(set => { const next = new Set(set); for (const cand of list) on ? next.add(cand.id) : next.delete(cand.id); return next; });
       const shown = open[c.id] ? pool : pool.slice(0, 5);
       return <section className="rfp-crit" key={c.id}>
         <h4>{c.label} <span className="rfp-tag">{p.score} / {p.max}점</span></h4>
         <p className="muted">{p.note || '인정되는 실적이 없습니다.'}{p.gap ? ` · ${p.gap}` : ''}{c.windowYears ? ` · 최근 ${c.windowYears}년 이내만 인정` : ''}</p>
-        {!pool.length && <p className="muted">이 평가요소에 맞는 실적이 없습니다.</p>}
+        {!pool.length && <p className="muted">{q ? '검색 결과가 없습니다.' : '이 평가요소에 맞는 실적이 없습니다.'}</p>}
+        {pool.length > 0 && <div className="rfp-row rfp-tight"><button type="button" disabled={disabled || pool.every(cand => checked.has(cand.id))} onClick={() => setMany(pool, true)}>전체 선택{q ? ' (검색 결과)' : ''} {pool.filter(cand => checked.has(cand.id)).length} / {pool.length}</button><button type="button" disabled={disabled || !pool.some(cand => checked.has(cand.id))} onClick={() => setMany(pool, false)}>선택 해제</button></div>}
         <ul className="rfp-crit-list">{shown.map(cand => {
           const on = checked.has(cand.id), flip = new Set(checked); on ? flip.delete(cand.id) : flip.add(cand.id);
           const delta = scoreSelection([c], candidates, [...flip], { now }).total - p.score;

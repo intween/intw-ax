@@ -183,7 +183,7 @@ test("6: 주요업무 수행능력은 사업 이름이 아니라 담당업무에
   const plan = ruleTeamPlan(people, performance, { topic: "합성 청년 창업 박람회 운영 제안요청서 행사 개막식" });
   const pm = plan.members[plan.leadId];
   assert.equal(pm.role, "총괄(PM)");
-  assert.match(pm.capability, /행사 운영 총괄·일정 관리/);
+  assert.match(pm.capability, /^행사 운영 총괄$/);
   for (const m of Object.values(plan.members)) assert.ok(!m.capability.includes("박람회"), m.capability);
   assert.match(capabilityFor("디자인", ""), /디자인/);
   // 총괄표의 '주요업무 수행능력' 열에는 capability가, '주요 수행실적' 열에는 기존 실적이 들어간다.
@@ -205,7 +205,7 @@ test("6: Claude에는 S/P 번호만 보내고, 수행능력에 실적 제목이 
   const client = { beta: { messages: { create: async body => { request = body; return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({
     pm: "S2", notes: [], divisions: [],
     people: [
-      { ref: "S2", role: "총괄(PM)", assignment: "전담", main_work: [], capability: "행사 운영 총괄·일정 관리" },
+      { ref: "S2", role: "총괄(PM)", assignment: "전담", main_work: [], capability: "행사 운영 총괄" },
       { ref: "S3", role: "홍보", assignment: "전담", main_work: [], capability: "합성 청년 창업 박람회 운영 수행" },
     ],
   }) }] }; } } } };
@@ -213,7 +213,7 @@ test("6: Claude에는 S/P 번호만 보내고, 수행능력에 실적 제목이 
   const sent = JSON.stringify(request);
   for (const p of people) assert.ok(!sent.includes(p.name), "이름은 보내지 않는다");
   assert.match(sent, /capability/);
-  assert.equal(plan.members.s1.capability, "행사 운영 총괄·일정 관리");
+  assert.equal(plan.members.s1.capability, "행사 운영 총괄");
   assert.ok(!plan.members.s2.capability.includes("박람회"), plan.members.s2.capability);
   assert.equal(cleanCapability("합성 청년 창업 박람회 운영 수행", perfs), null);
   assert.equal(cleanCapability("", perfs), null);
@@ -222,7 +222,7 @@ test("6: Claude에는 S/P 번호만 보내고, 수행능력에 실적 제목이 
 // ───── 8: 추천 이유 ─────
 test("8: 추천 자료마다 왜 골랐는지 이유가 붙는다", () => {
   const rec = recommendForRfp({
-    name: "합성 청년 창업 박람회 운영 제안요청서.hwpx", body: "경력 5년 이상 인력", performances: pool,
+    name: "2027년 합성 청년 창업 박람회 운영 제안요청서.hwpx", body: "경력 5년 이상 인력", performances: pool,
     staff: [{ id: "s1", name: "합성가", career: "8년", careerVerified: true }, { id: "s2", name: "합성나", career: "", careerVerified: false }], now: NOW,
   });
   assert.ok(rec.matches.length >= 1);
@@ -238,7 +238,7 @@ test("8: 추천 자료마다 왜 골랐는지 이유가 붙는다", () => {
 // ───── 서비스 액션 ─────
 test("evaluate·team-plan 액션: 평가요소로 채점하고, 채우기 전에 작성안만 만든다", async () => {
   const { criteria } = parseEvaluation(RFP);
-  const out = await actions.evaluate({ name: "합성 청년 창업 박람회 운영 제안요청서.hwpx", body: RFP, criteria }, { pool });
+  const out = await actions.evaluate({ name: "2027년 합성 청년 창업 박람회 운영 제안요청서.hwpx", body: RFP, criteria }, { pool });
   assert.ok(out.selectedIds.includes("a"));
   assert.ok(out.result.total > 0 && out.result.max === 25);
   assert.ok(out.candidates.every(c => c.id && c.taskName));

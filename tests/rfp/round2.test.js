@@ -11,7 +11,7 @@ import { archive } from "./fixtures.js";
 
 const NOW = new Date("2026-12-04T00:00:00Z");
 const esc = s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;");
-const HEADER = '<?xml version="1.0"?><hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head"><hh:refList><hh:charProperties itemCnt="3"><hh:charPr id="17" height="1000" textColor="#000000"/><hh:charPr id="18" height="1000" textColor="#0000FF"/><hh:charPr id="19" height="1300" textColor="#0000FF"/></hh:charProperties><hh:paraProperties><hh:paraPr id="23"/></hh:paraProperties><hh:styles><hh:style id="8" name="합성스타일"/></hh:styles></hh:refList></hh:head>';
+const HEADER = '<?xml version="1.0"?><hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head"><hh:refList><hh:charProperties itemCnt="3"><hh:charPr id="17" height="1000" textColor="#000000"><hh:ratio hangul="100" latin="100"/><hh:spacing hangul="0" latin="0"/></hh:charPr><hh:charPr id="18" height="1000" textColor="#0000FF"/><hh:charPr id="19" height="1300" textColor="#0000FF"/></hh:charProperties><hh:paraProperties><hh:paraPr id="23"/></hh:paraProperties><hh:styles><hh:style id="8" name="합성스타일"/></hh:styles></hh:refList></hh:head>';
 const arch = sections => archive(sections, { "Contents/header.xml": strToU8(HEADER) });
 /** 칸: [글|문단배열, 열, 행, 열병합, 행병합, 글자모양, 높이] */
 function tbl(rows, { id = "980", cols = 7, width = 42000 } = {}) {
@@ -49,7 +49,7 @@ test("서식1: 예시 행을 실제 행으로 바꾸고, 하위 머리글(구분
     ...[4, 5, 6, 7].map(r => [0, 1, 2, 3, 4, 5, 6].map(c => ["", c, r, 1, 1, 17, 4600])),
     [["(줄 추가 가능)", 0, 8, 1, 1, 18, 4600], ["", 1, 8], ["", 2, 8], ["", 3, 8], ["", 4, 8], ["", 5, 8], ["", 6, 8]],
   ];
-  const bytes = arch([tbl(rows)]);
+  const bytes = arch([tbl(rows, { width: 49000 })]);
   const performance = [
     { id: "a", taskName: "합성 행사 A", client: "", issuer: "합성진흥원", amount: "479500000", startDate: "2026-09-18", endDate: "2027-01-31" },
     { id: "b", taskName: "합성 행사 B", issuer: "합성재단", amount: 8000000, period: "2025.03.01 ~ 2025.06.30" },
@@ -162,4 +162,68 @@ test("도우미: 예시 글 판별·만 나이·사업명·사업기간·확인�
   const c = [{ id: "s1" }];
   await enrichStaff(db({ p2_people_private: [{ employee_id: "s1", phone: "010-2", birth_date: "1990-01-01" }] }), c, NOW);
   assert.equal(c[0].phone, "010-2");
+});
+
+// ───── ROUND 3: 완료되지 않은 실적 제외 ─────
+import { excludeReason, matchPerformances, recommendForRfp, sameProject } from "../../modules/rfp/recommend.js";
+import { buildCandidates, selectBest, parseEvaluation } from "../../modules/rfp/evaluation.js";
+
+test("ROUND 3: 종료일이 오늘 이후·'진행중'·이번 사업 자체는 추천·평가에서 빠지고 이유가 붙는다", () => {
+  const own = "2026년 합성 과학영재양성 활동 지원 및 성과 확산 대행 용역";
+  const records = [
+    { id: "cur", taskName: "2026년 합성 과학영재양성 활동 지원 및 성과 확산", year: "2026", endDate: "2027-01-31" },
+    { id: "same", taskName: "2026 합성 과학영재양성 활동 지원 및 성과 확산 대행", year: "2026" },
+    { id: "ing", taskName: "합성 과학영재 행사 (진행중)", year: "2025" },
+    { id: "past", taskName: "2025년 합성 과학영재양성 활동 지원 및 성과 확산 대행 용역", year: "2025", endDate: "2025-12-31" },
+    { id: "old", taskName: "합성 과학영재 페스티벌 운영", year: "2024", period: "2024.03.01 ~ 2024.11.30" },
+  ];
+  assert.match(excludeReason(records[0], { now: NOW, ownNames: [own] }), /진행 중/);
+  assert.match(excludeReason(records[1], { now: NOW, ownNames: [own] }), /현재 사업/);
+  assert.match(excludeReason(records[2], { now: NOW }), /진행 중/);
+  assert.equal(excludeReason(records[3], { now: NOW, ownNames: [own] }), null, "전년도 같은 사업은 과거 실적");
+  assert.equal(excludeReason(records[4], { now: NOW, ownNames: [own] }), null);
+  assert.ok(sameProject("행사", "행사", 2026) === true && sameProject("행사 운영", "행사") === false, "짧은 이름은 정확히 같을 때만");
+  const rec = recommendForRfp({ name: `${own} 제안요청서.hwpx`, body: "", performances: records, staff: [], now: NOW });
+  const ids = rec.matches.map(m => m.id);
+  assert.ok(!ids.includes("cur") && !ids.includes("same") && !ids.includes("ing"), ids.join());
+  assert.ok(ids.includes("past"));
+  assert.deepEqual(rec.excluded.map(x => x.id).sort(), ["cur", "ing", "same"]);
+  const { criteria } = parseEvaluation("유사사업 수행실적 건수\n1건 이상 5점");
+  const { candidates } = buildCandidates(records, own, { now: NOW, ownNames: [own] });
+  assert.ok(candidates.find(c => c.id === "cur").excluded);
+  assert.ok(!selectBest(criteria, candidates, { now: NOW }).some(id => ["cur", "same", "ing"].includes(id)));
+  assert.equal(matchPerformances({ name: own }, records, { now: NOW, ownNames: [own] }).matches.some(m => m.id === "cur"), false);
+});
+
+// ───── ROUND 3: 한컴오피스 확인 반영 ─────
+import { periodText } from "../../modules/rfp/hwpx.js";
+test("ROUND 3: 좁은 칸 짧은 값은 장평·자간·글자 크기를 줄여 한 줄에, 단일 날짜 정규화, 학력 줄 나눔", () => {
+  assert.equal(periodText({ startDate: "2024-06-24" }), "2024.06.24.");
+  assert.equal(periodText({ period: "2024-06-24" }), "2024.06.24.");
+  assert.equal(periodText({ startDate: "2024-06-24", endDate: "2024-09-01" }), "2024.06.24.~\n2024.09.01.");
+  const rows = [
+    [["사업명", 0, 0], ["구분(민간/공공기관)", 1, 0], ["연령", 2, 0], ["최종학력", 3, 0]],
+    [["", 0, 1, 1, 1, 17, 2400], ["", 1, 1, 1, 1, 17, 2400], ["", 2, 1, 1, 1, 17, 2400], ["", 3, 1, 1, 1, 17, 2400]],
+  ];
+  const narrow = [["성명", 0, 0], ["연령", 1, 0], ["최종학력", 2, 0]];
+  const bytes = arch([tbl([narrow, [["", 0, 1], ["", 1, 1], ["", 2, 1, 1, 1, 17, 2400]]], { cols: 3, width: 9000 })]);
+  void rows;
+  const who = { id: "x", name: "합성이름", age: 32, educationSchool: "합성성균관대학교", educationMajor: "글로벌창업전공", educationDegree: "석사", workType: "상근" };
+  // 칸 폭 3000 안쪽에 '합성성균관대학교'(8자)는 그대로는 안 들어간다.
+  const out = fillHwpx(bytes, { staff: [who] });
+  const header = headerXml(out.bytes);
+  assert.match(header, /<hh:ratio hangul="80"/, "장평 80% 글자모양 복사본");
+  assert.match(header, /<hh:spacing hangul="-10"/);
+  const sec = sectionXml(out.bytes);
+  const paras = [...sec.matchAll(/<hp:t>(합성성균관대학교|글로벌창업전공|\(석사\))<\/hp:t>/g)].map(m => m[1]);
+  assert.deepEqual(paras, ["합성성균관대학교", "글로벌창업전공", "(석사)"], "학교 / 전공 / (학위) 줄");
+  assert.ok(!/만 32세<\/hp:t><\/hp:run><\/hp:p><hp:p/.test(sec));
+});
+
+test("리뷰 반영: 연도 없는 제안요청서 이름은 작년 같은 사업을 제외하지 않고, 월만 있는 종료일은 월말", () => {
+  const prev = { id: "p", taskName: "합성 과학영재 페스티벌 운영 용역", year: "2025", endDate: "2025-12-31" };
+  assert.equal(excludeReason(prev, { now: NOW, ownNames: ["합성 과학영재 페스티벌 운영 용역"] }), null);
+  assert.ok(excludeReason({ ...prev, year: "2026", endDate: undefined }, { now: NOW, ownNames: ["합성 과학영재 페스티벌 운영 용역"] }));
+  assert.equal(excludeReason({ id: "m", taskName: "합성 행사 기획", endDate: "2026-12" }, { now: NOW }), "진행 중 — 제외", "12월 말까지 진행");
+  assert.equal(excludeReason({ id: "m", taskName: "진행중인 사업 모니터링 용역", year: "2025" }, { now: NOW }), null);
 });

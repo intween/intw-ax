@@ -131,7 +131,7 @@ export const actions = {
     if (!body || typeof body !== 'object' || !Array.isArray(body.criteria)) throw new UserError('평가요소가 필요합니다.');
     const criteria = sanitizeCriteria(body.criteria);
     const topic = topicOf(body.name, body.body);
-    const { candidates, field } = buildCandidates(pool, topic);
+    const { candidates, field } = buildCandidates(pool, topic, { ownNames: [String(body.name || '').replace(/\.(hwpx?|pdf)$/i, '').replace(/제안\s*요청서/g, '').trim(), projectNameOf(body.body, '')].filter(Boolean) });
     const selectedIds = selectBest(criteria, candidates, { cap: Math.min(30, Math.max(1, Number(body.cap) || 10)) });
     const result = scoreSelection(criteria, candidates, selectedIds);
     // 화면에 보낼 후보는 비슷한 것, 선택된 것, 금액이 큰 것 위주로 줄인다.

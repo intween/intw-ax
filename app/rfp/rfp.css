@@ -19,7 +19,7 @@
 .rfp-ok{background:#e4f4ea;border:1px solid #9fcfb0;border-radius:6px;padding:10px 14px;margin:10px 0}
 .rfp-candidates { min-width: 0; border: 1px solid #dce4ef; border-radius: 7px; max-height: 235px; overflow: auto; padding: 4px 14px 10px; }
 .rfp-candidates label { display: flex; align-items: center; gap: 7px; margin: 6px 0; }
-.rfp-candidates input { padding: 0; accent-color: var(--accent); }
+.rfp-candidates input[type=checkbox] { padding: 0; accent-color: var(--accent); }
 .rfp details { margin: 13px 0; }
 .rfp-heading { display:flex; align-items:center; gap:10px; }
 .rfp-heading h2 { margin:0; }
@@ -77,3 +77,27 @@
 @media (max-width:640px) { .rfp-crit-list label { grid-template-columns:auto 1fr; } .rfp-delta { grid-column:2; } }
 .rfp-checks { margin:8px 0; padding:8px 12px; border:1px solid #e7cb83; background:#fff6dd; border-radius:6px; }
 .rfp-org input[type=number] { width:80px; min-width:0; }
+
+/* 목록 상자 안 검색칸: 상자 폭을 꽉 채우고 다른 입력칸과 같은 높이·둥글기 */
+.rfp-search { display:block; width:100%; height:36px; padding:0 12px; border-radius:8px; margin:6px 0 8px; box-sizing:border-box; }
+.rfp-pick-bar .rfp-row { margin:0 0 8px; }
+.rfp-candidates legend { padding:0 6px; }
+.rfp-board-box { max-height:none; overflow:visible; }
+.rfp-board2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.rfp-board2 > div { min-width:0; border:1px dashed #bacbe0; border-radius:8px; padding:6px 8px; min-height:120px; background:#fafcff; }
+.rfp-board2 h4 { margin:2px 0 6px; font-size:14px; }
+.rfp-picks { list-style:none; margin:0; padding:0; max-height:260px; overflow:auto; }
+.rfp-pick { display:flex; gap:8px; align-items:center; justify-content:space-between; padding:6px 8px; margin:4px 0; border:1px solid var(--line); border-radius:6px; background:var(--paper); cursor:grab; }
+.rfp-pick.dragging { opacity:.45; }
+.rfp-pick-text { min-width:0; overflow-wrap:anywhere; font-size:14px; }
+.rfp-pick-btns { display:flex; gap:4px; flex-shrink:0; }
+.rfp-pick-btns button { padding:3px 8px; font-size:12px; }
+.rfp-excluded, .rfp-excluded .rfp-pick-text { color:#8a94a3; }
+.rfp-excluded.rfp-pick { background:#f1f3f6; }
+.rfp-pick-note { font-style:normal; font-size:12px; color:#8a6a1a; background:#fff3d6; border-radius:8px; padding:1px 7px; white-space:nowrap; }
+.rfp-board { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; margin:8px 0; }
+.rfp-slot { border:2px dashed #bacbe0; border-radius:8px; padding:8px; min-height:70px; background:#fafcff; }
+.rfp-slot.over { border-color:var(--accent); background:#eef4ff; }
+.rfp-slot h5 { margin:0 0 6px; font-size:13px; }
+.rfp-chip2 { display:inline-block; margin:2px; padding:3px 10px; border:1px solid #bacbe0; border-radius:14px; background:var(--paper); cursor:grab; font-size:13px; }
+@media (max-width:760px) { .rfp-board2 { grid-template-columns:1fr; } }
