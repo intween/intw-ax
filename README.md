@@ -1,10 +1,47 @@
-# INTWEEN Atlas (인트윈 아틀라스)
+# INTLAS (인트윈 아틀라스 → INTLAS)
 
-인트윈 기획실 업무 허브. 이전 이름: 제안요청서 AX / 인트윈 기획실.
+INTWEEN(인트윈) 사내 업무 허브. 구성원·조직도·실적·입찰·제안서 도구·증명서·경영지원을 한곳에서 씁니다. (이전 이름: INTWEEN Atlas, 제안요청서 AX)
 
-제안 업무용 통합명부, 실적 관리와 RFP 문서 도구를 제공하는 Next.js 앱입니다. 인력과 실적은 Supabase RLS에 따라 조회하며 문서 도구도 같은 범위를 사용합니다.
+Next.js(App Router) + Supabase(RLS) 앱입니다. 인력과 실적은 Supabase RLS에 따라 조회하며 문서 도구도 같은 범위를 사용합니다.
 
-## 권한
+## 화면 지도 (주소 → 하는 일)
+
+| 주소 | 대상 | 내용 |
+| --- | --- | --- |
+| `/` | 모두 | 홈: 검색, 현황, 바로가기. 로그아웃 상태면 로그인 안내 |
+| `/people` | 모두 | 구성원 목록(검색·부서/직위/재직/근무형태 필터). 공개 항목만 |
+| `/people/<사번>` (예: `/people/INTW-0012`, 옛 관리번호도 열림) | 모두(재직자), 퇴사자는 관리자 | 업무 프로필(사번·소속·연락처·학력·경력·자격·출입번호·담당 실적·사진). 본인은 연락처·학력·사진·경력 수정, 관리자는 전부 수정, 인적사항·주민번호(가림)는 관리자만 |
+| `/people/org` | 모두 보기, 관리자 편집 | 조직도. 끌어놓기·키보드·부서 선택으로 이동 후 ‘변경 저장’ |
+| `/performance` | 모두 | 수행실적 검색·내 실적 추가 |
+| `/output` | 모두 | 문서 출력 허브(증명서·엑셀·제안서 서식·작업함) |
+| `/bids` `/rfp` `/proposal` `/documents` | 모두 | 입찰·제안 업무 도구 |
+| `/leave` `/expenses` | 모두 | 경영지원 |
+| `/me` | 모두 | 내 프로필로 이동(명부에 없으면 이름·부서만 수정) |
+| `/admin/...` | Owner·기획실/인사팀 | 관리자: `people`(엑셀 일괄 갱신) · `performance` · `access`(Owner) · `cards`(출입번호) · `activity`(Owner) · `display`(Owner) |
+
+옛 주소 `/?view=people|performance|profile|access`, `/organization`, `/mail`은 새 주소로 자동 이동합니다.
+
+## 폴더 안내 (인수인계용)
+
+- `app/<화면>/page.jsx` 서버에서 권한 확인 후 화면을 그림 · `…Client.jsx` 브라우저 쪽 화면
+- `app/api/**` 서버 API(권한·검증은 여기와 DB RLS 양쪽에서 확인). 인력은 `api/people`, 조직도 저장은 `api/org/reorder`
+- `components/WorkspaceShell.jsx` 모든 화면의 공통 틀(상단 메뉴·‘관리자’ 버튼). 메뉴를 바꾸려면 이 파일의 `navGroups`만 고칩니다
+- `app/layout.jsx` 모든 페이지 푸터(© INTWEEN, Developed by …)
+- `app/globals.css` 디자인 전부. 맨 위 `:root` 의 색 변수(`--blue`, `--navy` …)를 바꾸면 전체 색이 바뀝니다
+- `lib/people.mjs` 인력 화면 계산(검색 필터·조직도 이동·프로필 항목) — 테스트 있음 · `lib/people-photo.mjs` 사진 규칙(서버)
+- `supabase/migrations/` DB 변경 기록. 새 DB 변경은 여기에 파일로 추가하고 담당자가 적용합니다
+- `app/qa-preview/<이름>` 개발 서버 전용 화면 점검(가짜 데이터, 운영에서는 404)
+- 제안서·세부계획안 도구(`app/rfp`, `modules/rfp|plan|works`)는 별도 문서 [modules/rfp/README.md](modules/rfp/README.md)
+
+## 인력·권한 요약
+
+- 구성원 목록·업무 프로필은 DB 함수 `p2_directory()`로 모든 활동 사용자에게 열립니다(재직자의 사번·소속·연락처·학력 등). 명부 표(`p2_people`) 자체는 본인·관리자만 읽습니다. 경력은 `p2_people_career` RLS, 담당 실적은 `p2_person_performance()`로 열립니다. 퇴사자는 관리자만.
+- 생년월일·성별·주소·개인 이메일·인사 메모는 `p2_people_private`(관리자 전용). 주민번호는 관리자에게 가린 값(`p2_rrn_masked`), Owner만 ‘보기’(`p2_reveal_rrn(p_employee_id)`, 30초 뒤 자동 가림, 조회 기록은 DB가 남김).
+- 전화번호는 `p2_people.phone` 한 곳만 씁니다. 출입번호는 `p2_access_cards`(관리자 › 출입번호).
+- 프로필 사진: 비공개 저장소 `p2-profile-photos`, JPEG 1MB 이하(브라우저가 줄이고 서버·DB가 다시 확인), 화면에는 1시간짜리 서명 주소로만 표시.
+- 조직도·부서 변경 저장은 `p2_reorder_people()`(관리자만).
+
+## 권한 (계정)
 
 | 로그인 계정 | 기본 접근 | Owner가 부여할 수 있는 접근 |
 | --- | --- | --- |
