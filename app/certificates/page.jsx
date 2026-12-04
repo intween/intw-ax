@@ -6,7 +6,7 @@ import CertificatesClient from './CertificatesClient';
 import { readDisplay } from '../../lib/display-settings.mjs';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: '증명서 발급 · INTWEEN Atlas', robots: { index: false, follow: false } };
+export const metadata = { title: '증명서 발급', robots: { index: false, follow: false } };
 
 export default async function CertificatesPage({ searchParams }) {
   const [{ tab }, { role, db }] = await Promise.all([searchParams, portalSession({ readOnly: true })]);

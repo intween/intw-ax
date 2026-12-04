@@ -2,7 +2,7 @@ import '../rfp/rfp.css';
 import { workPage } from '../work-page';
 import BidsClient from './BidsClient';
 export const dynamic = 'force-dynamic';
-export const metadata = { title: '입찰공고 · INTWEEN Atlas', robots: { index: false, follow: false } };
+export const metadata = { title: '입찰공고', robots: { index: false, follow: false } };
 export default async function Page({ searchParams }) {
   const { bid, no, ord } = await searchParams;
   const initial = typeof bid === 'string' ? bid : typeof no === 'string' ? `${no}~${typeof ord === 'string' ? ord : '000'}` : '';

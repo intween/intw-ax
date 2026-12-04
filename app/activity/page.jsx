@@ -7,7 +7,7 @@ import DisplaySettings from '../../components/DisplaySettings';
 import { readDisplay } from '../../lib/display-settings.mjs';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: '활동 기록 · INTWEEN Atlas', robots: { index: false, follow: false } };
+export const metadata = { title: '활동 기록', robots: { index: false, follow: false } };
 
 export default async function ActivityPage({ searchParams }) {
   const [{ scope }, { role, db }] = await Promise.all([searchParams, portalSession({ readOnly: true })]);
