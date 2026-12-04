@@ -1,0 +1,259 @@
+/**
+ * 제안요청서 별지 서식 전용 채우기: 개인정보 동의서(서식9), 참여인력 이력사항 블록(서식5)과 공통 표 보정(행 삭제·높이 맞춤·예시 행).
+ * hwpx.js의 XML 도구를 kit로 받는다(순환 import를 피하려고 함수 묶음으로 전달).
+ */
+const EXAMPLE = /△|○{2,}|0{4}\.0{2}\.0{2}|(?:^|[^\d,.])0{3,}(?:[,.]0{3})*(?!\d)|^\s*0{1,3}(?:,0{3})+\s*$|\(줄\s*추가\s*가능\)|㈜0000/;
+/** 서식의 예시 글('△△△사업 용역'·'00000사업 용역'·'(줄 추가 가능)')인가. 사업·성명 칸에만 쓴다. */
+export const isExampleText = text => EXAMPLE.test(String(text ?? ''));
+
+export function createForms(kit) {
+  const { children, descendants, textOf, setCellText, setParaText, cellList, gridFor, cloneRows, dropLineLayout, paragraphsOf, normalizeLabel, charHeightOf } = kit;
+  const attr = (node, name, fallback = 0) => Number(node?.getAttribute?.(name) ?? fallback) || fallback;
+  const sizeOf = cell => children(cell, 'cellSz')[0];
+  const rowSpanOf = cell => Number(children(cell, 'cellSpan')[0]?.getAttribute('rowSpan') || 1);
+  const paraText = p => descendants(p, 't', true).map(n => n.textContent || '').join('');
+
+  /** 칸에 들어갈 글의 예상 높이(HWP 단위). 한글은 글자 크기, 영문·숫자·기호는 0.55배 너비, 줄 간격 160%. */
+  function estimateHeight(cell) {
+    const margin = children(cell, 'cellMargin')[0];
+    const inner = Math.max(1000, attr(sizeOf(cell), 'width', 6000) - attr(margin, 'left', 141) - attr(margin, 'right', 141));
+    let total = 0;
+    for (const p of paragraphsOf(cell)) {
+      const run = descendants(p, 'run', true)[0], h = charHeightOf(run?.getAttribute('charPrIDRef')) || 1000;
+      let used = 0, lines = 1;
+      for (const ch of paraText(p)) {
+        const w = /[.,:;'`!|]/.test(ch) ? h * 0.3 : ch === ' ' ? h * 0.35 : ch.charCodeAt(0) < 256 ? h * 0.52 : h;
+        if (used + w > inner) { lines++; used = 0; }
+        used += w;
+      }
+      total += lines * h * 1.6;
+    }
+    return Math.round(total + attr(margin, 'top', 141) + attr(margin, 'bottom', 141));
+  }
+  /** 행의 칸 높이를 내용에 맞춘다: 내용이 크면 키우고, 원래 높이가 필요 이상 크면 min(원래, minHeight)까지 줄인다. */
+  function fitRow(table, tr, minHeight = 2400) {
+    const cells = children(tr, 'tc').filter(c => rowSpanOf(c) === 1);
+    if (!cells.length) return;
+    const old = Math.max(...cells.map(c => attr(sizeOf(c), 'height', 0)));
+    const need = Math.max(...cells.map(estimateHeight));
+    const next = Math.max(need, Math.min(old, minHeight));
+    if (next === old) return;
+    for (const c of cells) sizeOf(c)?.setAttribute('height', String(next));
+    const size = children(table, 'sz')[0];
+    if (size) size.setAttribute('height', String(Math.max(0, attr(size, 'height', 0) + next - old)));
+  }
+  const addrRow = cell => Number(children(cell, 'cellAddr')[0]?.getAttribute('rowAddr'));
+
+  /** 쓰지 않은 행을 지운다(아래 행 주소를 당긴다). 병합이 걸친 행은 그대로 둔다. 지운 행 수. */
+  function removeRows(table, grid, indices) {
+    const cells = cellList(grid), trs = children(table, 'tr');
+    if (!cells || !indices.length) return 0;
+    let removed = 0;
+    for (const r of [...new Set(indices)].sort((a, b) => b - a)) {
+      const tr = trs[r], first = grid[r]?.[0];
+      if (!tr || !first) continue;
+      const a = addrRow(first);
+      if (cells.some(o => (o.addr.row < a && o.addr.row + o.rowSpan > a) || (o.addr.row === a && o.rowSpan > 1))) continue;
+      const height = Math.max(0, ...grid[r].map(c => attr(sizeOf(c), 'height', 0)));
+      for (const o of cells) if (o.addr.row > a && o.cell.parentNode) { const ad = children(o.cell, 'cellAddr')[0]; ad.setAttribute('rowAddr', String(Number(ad.getAttribute('rowAddr')) - 1)); }
+      tr.parentNode.removeChild(tr);
+      const count = Number(table.getAttribute('rowCnt')); if (count) table.setAttribute('rowCnt', String(count - 1));
+      const size = children(table, 'sz')[0]; if (size && height) size.setAttribute('height', String(Math.max(0, attr(size, 'height', 0) - height)));
+      removed++;
+    }
+    return removed;
+  }
+
+  // ───── 서식9 개인정보 수집·이용 동의서 ─────
+  const norm = text => normalizeLabel(text);
+  /** 소속·직위·성명·휴대전화·E-mail·동의·서명 머리글이 있는 표인가. 머리글 행 번호(물리)를 돌려준다. */
+  function consentHeader(grid) {
+    for (let r = 0; r < grid.length; r++) {
+      const labels = grid[r].map(c => norm(textOf(c)));
+      if (labels.some(t => t === '성명') && labels.some(t => /휴대전화|휴대폰/.test(t)) && labels.some(t => /^e?mail$|이메일/.test(t))) return r;
+    }
+    return -1;
+  }
+  const isConsentTable = grid => consentHeader(grid) >= 0;
+  const CONSENT = { dept: /^소속$/, position: /^직위$|^직급$/, name: /^성명$/, phone: /휴대전화|휴대폰/, email: /^e?mail$|이메일/, consent: /동의/, sign: /^서명/ };
+  /**
+   * 동의서 표: 인원마다 한 줄(소속·직위·성명·휴대전화·E-mail), 동의함 칸은 ■로 체크, 서명은 비운다.
+   * people: [{id, department, position, name, phone, email}]. 반환 {rows, filled}; setValue(cell, text, field, id)는 쓰기·기록을 맡는다.
+   */
+  function fillConsent(table, people, { setValue, projectName, year, onMissing }) {
+    let grid = gridFor(table);
+    const head = consentHeader(grid), cells = cellList(grid);
+    if (!cells) return { filled: 0 };
+    const headRow = addrRow(grid[head][0]);
+    const cols = {};
+    for (const o of cells.filter(x => x.addr.row === headRow)) for (const [key, re] of Object.entries(CONSENT)) if (!cols[key] && re.test(norm(o.text))) cols[key] = o.addr.col;
+    const dataRows = () => grid.map((_, r) => r).filter(r => addrRow(grid[r][0]) > headRow && grid[r].some(c => addrRowCol(c) === cols.consent && /동의/.test(textOf(c))));
+    const addrRowCol = c => Number(children(c, 'cellAddr')[0]?.getAttribute('colAddr'));
+    let rows = dataRows();
+    if (rows.length && people.length > rows.length) {
+      const last = rows.at(-1);
+      if (cloneRows(table, grid, last, Math.min(people.length - rows.length, 40), new Set())) { grid = gridFor(table); rows = dataRows(); }
+    }
+    const at = (r, col) => grid[r].find(c => addrRowCol(c) === col) || null;
+    let filled = 0;
+    people.slice(0, rows.length).forEach((person, i) => {
+      const r = rows[i];
+      const put = (key, value, field) => { const cell = cols[key] !== undefined ? at(r, cols[key]) : null; if (!cell) return; setValue(cell, value || '', field, person.id); if (!value) onMissing?.(person.id, field); };
+      put('dept', person.department || person.company, 'department');
+      put('position', person.position, 'position');
+      put('name', person.name, 'name');
+      put('phone', person.phone, 'phone');
+      put('email', person.email, 'email');
+      const consent = cols.consent !== undefined ? at(r, cols.consent) : null;
+      if (consent) {
+        const now = textOf(consent), next = now.replace(/□(\s*동의\s*함)/, '■$1');
+        // 줄 구성(문단·런)은 그대로 두고 글만 바꾼다. 서명 칸은 건드리지 않는다.
+        setParaText(paragraphsOf(consent)[0], next); dropLineLayout(consent); setValue(consent, null, 'consent', person.id, next);
+      }
+      filled++;
+    });
+    // 입찰공고명 칸
+    if (projectName) for (const o of cellList(grid)) if (norm(o.text) === '입찰공고명') {
+      const target = cellList(grid).find(x => x.addr.row === o.addr.row && x.addr.col === o.addr.col + o.colSpan);
+      if (target) setValue(target.cell, projectName, 'projectName', 'form');
+    }
+    // 날짜줄: 연도가 이미 있으면 그대로 둔다.
+    for (const p of descendants(table, 'p', true)) {
+      const t = paraText(p).trim();
+      if (/^년\s+월\s+일$/.test(t) || /^\s*년\s*월\s*일\s*$/.test(t)) { setParaText(p, `${year}년   월   일`); }
+    }
+    return { filled, rows: rows.length };
+  }
+
+  // ───── 서식5 참여인력 이력사항(사람마다 한 쪽) ─────
+  const hasLabels = (grid, labels) => { const t = grid.flat().map(c => norm(textOf(c))); return labels.every(l => t.some(x => x === l || x.startsWith(l))); };
+  const isResumeHeader = grid => hasLabels(grid, ['참여구분', '성명', '인력구분', '참여율']);
+  const isCareerTable = grid => grid.length >= 2 && hasLabels(grid, ['담당업무', '발주처', '비고']) && /^경\s*력$|^경력$/.test(norm(textOf(grid[0][0]))) ;
+
+  const GRADUATE = /석사|박사|대학원|master|ph\.?d/i;
+  const educationLine = person => {
+    const school = String(person.educationSchool || '').trim(), major = String(person.educationMajor || '').trim(), degree = String(person.educationDegree || '').trim();
+    if (!school) return '';
+    return `${[school, major && `${major} 전공`].filter(Boolean).join(' ')}${degree ? ` (${degree})` : ''}`;
+  };
+  const trHeight = tr => Math.max(0, ...children(tr, 'tc').filter(c => rowSpanOf(c) === 1).map(c => attr(sizeOf(c), 'height', 0)));
+  function resetTableHeight(table) {
+    const size = children(table, 'sz')[0];
+    if (size) size.setAttribute('height', String(children(table, 'tr').reduce((sum, tr) => sum + trHeight(tr), 0)));
+  }
+  const topParagraphs = doc => children(doc.documentElement, 'p');
+  const tablesIn = p => descendants(p, 'tbl', true);
+
+  /**
+   * 참여인력 이력사항(별지 서식5): 사람마다 블록(제목·인적사항 표·경력 표·안내문)을 복제해 한 쪽씩 채운다.
+   * 블록은 '(별지 서식5' 문단(쪽 나눔)부터 다음 쪽 나눔 문단 앞까지. 경력 표는 내용 높이로 줄이고 한 쪽을 넘지 않게 행 수를 제한한다.
+   * people: [{id,name,department,position,age,educationSchool,educationMajor,educationDegree,tenureText,certificates,participation,rate,role,projects:[{name,period,role,client}]}]
+   */
+  function fillResumes(doc, people, { emit, period = '', onMissing }) {
+    if (!people.length) return { blocks: 0 };
+    const paras = topParagraphs(doc);
+    let i1 = -1, i2 = -1;
+    paras.forEach((p, i) => { for (const t of tablesIn(p)) { const g = gridFor(t); if (i1 < 0 && isResumeHeader(g)) i1 = i; else if (i1 >= 0 && i2 < 0 && i >= i1 && isCareerTable(g)) i2 = i; } });
+    if (i1 < 0 || i2 < 0) return { blocks: 0 };
+    let start = i1; for (let j = i1; j >= 0; j--) if (paras[j].getAttribute('pageBreak') === '1') { start = j; break; }
+    let end = paras.length; for (let k = i2 + 1; k < paras.length; k++) if (paras[k].getAttribute('pageBreak') === '1') { end = k; break; }
+    const original = paras.slice(start, end), anchor = paras[end] || null;
+    // 문단·표 번호가 겹치지 않게 복제본에 새 번호를 준다.
+    let maxId = 0; for (const node of [...descendants(doc.documentElement, 'p'), ...descendants(doc.documentElement, 'tbl')]) maxId = Math.max(maxId, Number(node.getAttribute('id')) || 0);
+    const blocks = [original];
+    for (let n = 1; n < people.length; n++) {
+      const copy = original.map(node => node.cloneNode(true));
+      for (const node of copy) for (const x of [node, ...descendants(node, 'p'), ...descendants(node, 'tbl')]) if (x.getAttribute?.('id')) x.setAttribute('id', String(++maxId));
+      for (const node of copy) original[0].parentNode.insertBefore(node, anchor);
+      blocks.push(copy);
+    }
+    const pageH = 84188, usable = (() => { const pr = descendants(doc.documentElement, 'pagePr')[0], m = children(pr || doc.documentElement, 'margin')[0]; return pr ? attr(pr, 'height', pageH) - attr(m, 'top', 4251) - attr(m, 'bottom', 4251) : pageH - 8500; })();
+    people.forEach((person, k) => {
+      const nodes = blocks[k], tables = nodes.flatMap(tablesIn);
+      const t1 = tables.find(t => isResumeHeader(gridFor(t))), t2 = tables.find(t => isCareerTable(gridFor(t)));
+      if (t1) fillResumeHeader(t1, person, { emit, period, onMissing });
+      if (t2) fillCareer(t2, person, { emit, onMissing, budget: usable * 0.9 - fixedHeight(nodes, t2) });
+    });
+    return { blocks: people.length };
+  }
+  /** 블록에서 경력 표 데이터 행을 뺀 나머지(문단·인적사항 표·경력 표 머리글)의 대략적 높이. */
+  function fixedHeight(nodes, careerTable) {
+    let total = 0;
+    for (const p of nodes) {
+      const tbls = tablesIn(p);
+      if (!tbls.length) { const h = charHeightOf(descendants(p, 'run', true)[0]?.getAttribute('charPrIDRef')) || 1000; total += Math.ceil(paraText(p).length * h * 0.6 / 47000 + 0.001) * h * 1.7 || h * 1.7; continue; }
+      for (const t of tbls) {
+        if (t === careerTable) total += children(t, 'tr').slice(0, 2).reduce((sum, tr) => sum + trHeight(tr), 0);
+        else total += attr(children(t, 'sz')[0], 'height', 0);
+      }
+    }
+    return total;
+  }
+  function fillResumeHeader(table, person, { emit, period, onMissing }) {
+    const grid = gridFor(table), items = cellList(grid);
+    if (!items) return;
+    const labelCell = label => items.find(o => norm(o.text) === norm(label));
+    const valueCell = label => { const l = labelCell(label); return l ? items.find(o => o.addr.row === l.addr.row && o.addr.col === l.addr.col + l.colSpan)?.cell : null; };
+    const put = (label, text, field) => { const cell = valueCell(label); if (!cell) return; setCellText(cell, text || ''); emit(cell, field, person.id); if (!text) onMissing?.(person.id, field); };
+    put('참여구분', person.participation, 'participation');
+    put('성명', person.name, 'name');
+    put('소속', person.department || person.company, 'department');
+    put('직책', person.position, 'position');
+    put('연령', Number.isFinite(person.age) ? `만 ${person.age}세` : '', 'age');
+    put('해당분야근무경력', person.tenureText, 'careerYears');
+    put('자격증', Array.isArray(person.certificates) ? person.certificates.join(', ') : person.certificates, 'certificates');
+    put('인력구분', '내부직원', 'employmentType');
+    put('사업참여기간', period, 'participationPeriod');
+    put('참여율', `${Number(person.rate) > 0 ? Number(person.rate) : 100}%`, 'rate');
+    // 학력: 학사 이하는 대학교 줄, 석·박사는 대학원 줄(학부 정보는 명부에 없어 비운다). 지도교수 줄은 대표·PM의 석·박사에만 둔다.
+    const line = educationLine(person), graduate = GRADUATE.test(String(person.educationDegree || ''));
+    const univ = items.find(o => /대학교/.test(norm(o.text)) && !/대학원/.test(norm(o.text))), grad = items.find(o => /대학원/.test(norm(o.text)));
+    const write = (item, ...texts) => {
+      const ps = paragraphsOf(item.cell);
+      texts.forEach((t, i) => { if (ps[i]) setParaText(ps[i], t); });
+      for (const p of ps.slice(texts.length)) setParaText(p, '');
+      dropLineLayout(item.cell);
+    };
+    if (univ) { write(univ, graduate ? '' : line); emit(univ.cell, 'education', person.id); if (!line) onMissing?.(person.id, 'education'); }
+    if (grad) {
+      const lead = /PM|대표/.test(String(person.participation || '')) && graduate;
+      write(grad, graduate ? line : '', lead ? '*지도교수 : ' : '');
+      emit(grad.cell, 'educationGraduate', person.id);
+    }
+  }
+  function fillCareer(table, person, { emit, onMissing, budget }) {
+    let grid = gridFor(table);
+    const cells = cellList(grid);
+    if (!cells) return;
+    const dataIdx = grid.length - 1;
+    const projects = (person.projects || []).filter(p => p?.name);
+    // 데이터 행은 내용 높이(두 줄 기준)로 줄이고 표 높이를 다시 맞춘다.
+    for (const c of grid[dataIdx]) sizeOf(c)?.setAttribute('height', '2400');
+    resetTableHeight(table);
+    const want = Math.max(1, Math.min(projects.length, 12));
+    if (want > 1 && cloneRows(table, grid, dataIdx, want - 1, new Set())) grid = gridFor(table);
+    const trs = children(table, 'tr'), dataTrs = trs.slice(dataIdx);
+    const colOf = c => Number(children(c, 'cellAddr')[0]?.getAttribute('colAddr'));
+    let used = 0, filled = 0;
+    dataTrs.forEach((tr, i) => {
+      const p = projects[i], tcs = children(tr, 'tc');
+      if (!p) return;
+      const values = [p.name, p.period, p.role, p.client, ''];
+      tcs.forEach(tc => { const v = values[colOf(tc)] ?? ''; setCellText(tc, String(v).slice(0, 80)); emit(tc, 'career', person.id); });
+      fitRow(table, tr, 2400);
+      used += trHeight(tr); filled++;
+    });
+    // 한 쪽을 넘지 않도록 넘치는 행을 지운다(본 과업과 가까운 순으로 앞에 있다).
+    const rowsNow = children(table, 'tr').slice(dataIdx);
+    let height = rowsNow.reduce((sum, tr) => sum + trHeight(tr), 0);
+    if (height > budget && rowsNow.length > 1) {
+      const g2 = gridFor(table), drop = [];
+      for (let r = g2.length - 1; r > dataIdx && height > budget; r--) { height -= trHeight(children(table, 'tr')[r]); drop.push(r); }
+      removeRows(table, g2, drop);
+    }
+    resetTableHeight(table);
+    if (!projects.length) onMissing?.(person.id, 'career');
+    return { filled, used };
+  }
+  return { fitRow, removeRows, estimateHeight, isConsentTable, fillConsent, isResumeHeader, isCareerTable, fillResumes, norm, rowSpanOf };
+}

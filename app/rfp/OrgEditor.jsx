@@ -59,7 +59,7 @@ export function OrgEditor({ plan, people, onChange, disabled }) {
     </div>)}
     <div className="rfp-row"><button type="button" disabled={disabled || divisions.length >= 8} onClick={addDivision}>부문 추가</button>
       {empty > 0 && <small className="muted">부문장이 없는 부문은 서식에 넣지 않습니다. 사람을 배정하세요.</small>}</div>
-    <div className="table-wrap"><table><thead><tr><th>이름</th><th>소속 부문</th><th>담당업무</th><th>구분</th><th>주요업무 수행능력</th></tr></thead>
+    <div className="table-wrap"><table><thead><tr><th>이름</th><th>소속 부문</th><th>담당업무</th><th>구분</th><th>주요업무 수행능력</th><th>참여율(%)</th></tr></thead>
       <tbody>{ids.map(id => {
         const m = plan.members[id] || {};
         return <tr key={id}>
@@ -72,6 +72,7 @@ export function OrgEditor({ plan, people, onChange, disabled }) {
           <td><select aria-label={`${name(id)} 전담·참여`} disabled={disabled} value={m.assignment || ''} onChange={e => set({ members: member(id, { assignment: e.target.value }) })}>
             <option value="">-</option><option>전담</option><option>참여</option></select></td>
           <td><input aria-label={`${name(id)} 주요업무 수행능력`} value={m.capability || ''} maxLength={200} disabled={disabled} onChange={e => set({ members: member(id, { capability: e.target.value }) })} /></td>
+          <td><input type="number" min="1" max="100" aria-label={`${name(id)} 참여율`} value={m.rate ?? 100} disabled={disabled} onChange={e => set({ members: member(id, { rate: Math.min(100, Math.max(1, Number(e.target.value) || 100)) }) })} /></td>
         </tr>;
       })}</tbody></table></div>
     <p className="muted">서식의 조직도 칸이 모자라면 부문 상자와 인원 칸을 옆·아래로 늘려 채웁니다. 이 설정으로 채우기·내려받기가 진행됩니다.</p>

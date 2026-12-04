@@ -102,6 +102,6 @@ test('combined education aliases cover school, major, degree and unknown compone
  }
  const bytes=archive([table([['성명','학력사항'],[null,null]])]);
  const unknown=fillHwpx(bytes,{staff:[{id:'unknown-education',name:'합성 미확인 인력'}]});
- assert.equal(analyzeHwpx(unknown.bytes).tables[0].rows[1][1].text,'확인 필요');
+ assert.equal(analyzeHwpx(unknown.bytes).tables[0].rows[1][1].text,'');
  assert.equal(unknown.report.verification.checkedCells,2);
 });

@@ -191,6 +191,7 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
     const usePlan = orgPlan || apply.result?.plan;
     const form = prepareForm(await serverCopy(template), {
       staffIds: JSON.stringify(staff), performanceIds: JSON.stringify(perfIds), format,
+      ...(title.trim() ? { projectName: title.trim() } : {}),
       ...(usePlan ? { plan: JSON.stringify(usePlan) } : {}),
       ...(preview ? { preview: '1' } : {}), ...(mapping.trim() ? { mappings: mapping } : {}),
     });
@@ -341,6 +342,8 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
         {result.plan && <TeamPlan plan={result.plan} people={candidates.data?.staff || []} orgCells={result.report.org || 0} />}
         <div>채운 셀 {result.report.filledCells} · 채운 행 {result.report.filledRows} · 검증 셀 {result.report.verification.checkedCells} · 초과 {result.report.overflow.length} · 미반영 {result.report.unfilled.length}</div>
         {result.downloadBlocked && <p>선택 건수를 줄이거나 분석 결과에서 표 종류와 빈 행을 확인해 주세요.</p>}
+        {result.report.checks?.length > 0 && <details className="rfp-checks" open><summary>확인할 것 {result.report.checks.length}건 — 칸은 비워 두었습니다</summary>
+          <ul>{result.report.checks.map(check => <li key={check}>{check}</li>)}</ul></details>}
         <ul>{result.report.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
       </div>}
     </>}

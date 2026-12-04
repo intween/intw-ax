@@ -26,26 +26,25 @@ export function shortWorks(list) {
   return items.length > 1 ? `${first} 외 ${items.length - 1}건` : first;
 }
 
-/** 제안요청서 분야별로 'PM이 총괄하는 일'을 나타내는 말. */
-const FOCUS = { '행사 기획·운영': '행사 운영', '스타트업 지원': '창업기업 지원 프로그램 운영', '교육': '교육 과정 운영', '홍보/마케팅': '홍보·캠페인 운영', 'IT 플랫폼 운영': '플랫폼 구축·운영', '지역 브랜딩/상권활성화': '지역 활성화 사업 운영' };
-const EXTRA = { '행사 기획·운영': '콘텐츠 기획', '스타트업 지원': '참여기업 성과 관리', '교육': '커리큘럼 기획', '홍보/마케팅': '콘텐츠 기획', 'IT 플랫폼 운영': '시스템 품질 관리', '지역 브랜딩/상권활성화': '현장 협력 체계 관리' };
+/** 제안요청서 분야별로 PM이 총괄하는 일(짧은 말). */
+const FOCUS = { '행사 기획·운영': '행사 운영', '스타트업 지원': '창업지원 운영', '교육': '교육 운영', '홍보/마케팅': '홍보 운영', 'IT 플랫폼 운영': '플랫폼 운영', '지역 브랜딩/상권활성화': '지역사업 운영' };
 /**
- * 이번 사업의 담당업무(role)에 맞춘 '주요업무 수행능력' 글. 실적·사업 이름은 쓰지 않는다.
- * topic: 제안요청서 제목·머리글(분야 판정용). 규칙 기반이며 Claude 작성안이 있으면 그 글이 덮어쓴다.
+ * 이번 사업의 담당업무(role)에 맞춘 '주요업무 수행능력' 짧은 말(표 칸에 2~3줄로 들어가게 14자 안팎). 실적·사업 이름은 쓰지 않는다.
+ * topic: 제안요청서 제목·머리말(분야 판정용). 규칙 기반이며 Claude 작성안이 있으면 그 글이 덮어쓴다.
  */
 export function capabilityFor(role, topic = '') {
   const r = String(role || '').replace(/\s/g, '');
-  const field = decideField(topic).field;
-  const focus = FOCUS[field] || '사업 운영', extra = EXTRA[field] || '세부 과업 기획';
-  if (/총괄|PM|책임/i.test(r)) return `사업 총괄·일정/품질 관리, ${focus} 총괄, ${extra}, 발주처 협의·보고`;
-  if (/자문/.test(r)) return `사업 방향 자문, 수행 품질·성과 점검, 대외 협력 지원`;
-  if (/디자인|그래픽|브랜드/.test(r)) return '홍보물·시각 디자인 기획·제작, 브랜드 일관성 관리, 인쇄·제작물 품질 점검';
-  if (/영상|콘텐츠|촬영|미디어/.test(r)) return '영상·콘텐츠 기획·제작, 현장 촬영·편집, 결과물 품질 관리';
-  if (/홍보|마케팅|SNS|PR/i.test(r)) return '온라인·SNS 홍보 기획·운영, 보도자료·홍보 캠페인 관리, 참여자 모집 지원';
-  if (/행정|정산|회계|재무|경영/.test(r)) return '계약·예산 집행 및 정산, 증빙 서류 관리, 사업 행정 지원';
-  if (/시스템|개발|IT|플랫폼|데이터/i.test(r)) return '시스템·플랫폼 운영·유지보수, 데이터 관리, 장애 대응';
-  if (/기획|운영|프로그램|사업/.test(r)) return `${focus} 기획·진행, 참여자 관리, 현장 운영 지원`;
-  return `${String(role || '사업 수행').trim()} 업무 수행, 유관 부문 협업, 일정·품질 점검`;
+  const focus = FOCUS[decideField(topic).field] || '사업 운영';
+  if (/총괄|PM|책임/i.test(r)) return `${focus} 총괄·일정 관리`;
+  if (/자문/.test(r)) return '사업 자문·품질 점검';
+  if (/디자인|그래픽|브랜드/.test(r)) return '홍보물 디자인·제작 관리';
+  if (/영상|콘텐츠|촬영|미디어/.test(r)) return '영상·콘텐츠 기획·제작';
+  if (/홍보|마케팅|SNS|PR/i.test(r)) return '온라인 홍보·SNS 운영';
+  if (/행정|정산|회계|재무|경영/.test(r)) return '예산 집행·정산 관리';
+  if (/시스템|개발|IT|플랫폼|데이터/i.test(r)) return '시스템 운영·데이터 관리';
+  if (/기획|운영|프로그램|사업/.test(r)) return `${focus} 기획·현장 진행`;
+  const name = String(role || '사업 수행').trim().slice(0, 8);
+  return `${name} 업무 수행·협업`;
 }
 
 /** 입사일부터 기준일까지 당사 재직기간 'N년 M개월'. */
@@ -132,9 +131,17 @@ export function ruleTeamPlan(staff, performance = [], { unitSlots = 0, unitNames
   }), unitSlots, id => byId.get(id)?.position);
   const members = Object.fromEntries(people.map(p => {
     const role = p === lead ? '총괄(PM)' : p === ceo ? '사업 자문' : roleOf(p);
-    return [p.id, { role, assignment: p.workType === '비상근' ? '참여' : '전담', mainWork: mainWorkFor(p, performance), capability: capabilityFor(role, topic) }];
+    return [p.id, { role, assignment: p.workType === '비상근' ? '참여' : '전담', mainWork: mainWorkFor(p, performance), capability: capabilityFor(role, topic), rate: 100 }];
   }));
   return { source: 'rule', ceoId: ceo?.id ?? null, leadId: lead?.id ?? null, divisions, members, notes: [], topic: String(topic || '').slice(0, 200) };
+}
+
+/** 서식5 '참여구분': PM이면 'PM', 부문에 속하면 '<부문명> 담당'. */
+export function participationOf(id, plan) {
+  if (id === plan.leadId) return 'PM';
+  const d = (plan.divisions || []).find(x => x.leadId === id || (x.memberIds || []).includes(id));
+  if (d) return `${/(부문|분야|팀|파트)$/.test(d.name) ? d.name : `${d.name} 부문`} 담당`;
+  return id === plan.ceoId ? '대표자' : '참여';
 }
 
 /** 작성안 값을 인력 레코드에 붙이고, 표에 들어갈 순서(PM → 대표 → 직위순)로 정렬한다. */
@@ -143,7 +150,7 @@ export function applyTeamPlan(staff, plan, { now = new Date() } = {}) {
   return [...staff].sort((a, b) => order(a) - order(b)).map(p => {
     const m = plan.members?.[p.id] || {};
     const division = p.id === plan.leadId ? '사업 총괄' : p.id === plan.ceoId ? '경영 총괄' : (plan.divisions || []).find(d => d.leadId === p.id || (d.memberIds || []).includes(p.id))?.name;
-    return { ...p, company: COMPANY_NAME, division, role: m.role || p.role, assignment: m.assignment, mainWork: m.mainWork || undefined, capability: m.capability || undefined, tenureText: tenureText(p.hiredOn, now) };
+    return { ...p, company: COMPANY_NAME, division, participation: participationOf(p.id, plan), rate: Number(m.rate) > 0 ? Number(m.rate) : 100, role: m.role || p.role, assignment: m.assignment, mainWork: m.mainWork || undefined, capability: m.capability || undefined, tenureText: tenureText(p.hiredOn, now) };
   });
 }
 
@@ -156,7 +163,7 @@ export function sanitizeTeamPlan(raw, staff) {
   const members = {};
   for (const [key, m] of Object.entries(raw.members || {})) {
     if (!ids.has(key) || !m || typeof m !== 'object') continue;
-    members[key] = { role: text(m.role, 40), assignment: ['전담', '참여'].includes(m.assignment) ? m.assignment : '', mainWork: text(m.mainWork, 200), capability: text(m.capability, 200) };
+    members[key] = { role: text(m.role, 40), assignment: ['전담', '참여'].includes(m.assignment) ? m.assignment : '', mainWork: text(m.mainWork, 200), capability: text(m.capability, 200), rate: Math.min(100, Math.max(1, Math.round(Number(m.rate)) || 100)) };
   }
   const divisions = (Array.isArray(raw.divisions) ? raw.divisions : []).slice(0, 8).map(d => ({
     name: text(d?.name, 30), leadId: id(d?.leadId), memberIds: (Array.isArray(d?.memberIds) ? d.memberIds : []).filter(v => ids.has(v)).slice(0, 20),
