@@ -34,3 +34,66 @@
 - 조직도 칸 늘리기는 HWPX 셀 주소 기반이라 한컴에서 모양(쪽 넘침)을 확인해야 한다. 칸 너비는 표 전체 너비가 유지되도록 줄인다.
 - 실제 Claude(`claude-opus-5-5`) 호출은 키가 없는 환경이라 가짜 클라이언트로만 검증.
 - 마이그레이션·DB 변경 없음. 새 API 액션: `team-plan`, `evaluate`(둘 다 기존 인증·권한 경로, 후보는 RLS 조회 결과만 사용).
+
+---
+
+# ROUND 2 — 김신우 매니저 피드백 (서식 4종 + 렌더 확인)
+
+실제 제안요청서(`~/intlas-private/science_rfp.hwpx`, 비공개)로 렌더를 보고 고쳤다. 저장소 테스트는 같은 구조를 합성 데이터로 다시 만든 것이다(`tests/rfp/round2.test.js`). 비공개 파일·렌더·내려받은 도구는 저장소에 없다.
+
+## 공통 규칙
+- 칸에 `확인 필요`·자리표시 글을 넣지 않는다. 채우지 못한 값은 칸을 비우고, 채우기 결과의 **"확인할 것"** 목록(화면 `rfp-checks`)에 사람별로 알린다.
+- 서식의 예시 행(`△△△사업 용역`, `00000사업 용역`, `0000.00.00.`, `(줄 추가 가능)`)은 실제 행으로 바꾸고, 쓰지 않은 예시·빈 행은 지운다. 모자라면 행을 복제한다.
+- 채운 글은 서식 글자모양의 검정 복사본(크기 동일). 파란 예시 글자모양(`#0000FF`)을 쓰지 않는다. 기존 `dark()`가 파랑을 '어둡다'로 잘못 판정하던 것도 고쳤다(채널 최대 64 미만만 검정).
+- 행 높이는 내용에 맞춘다(`fitRow`: 한글=글자 크기, 영문·숫자 0.52배, 줄 간격 160%). 날짜 범위는 `2026.09.18.~` / `2027.01.31.` 두 줄.
+- 쓴 칸의 검증 위치는 표를 늘리고 줄이는 작업이 끝난 뒤 문서에서 정한다(재열기 검증 유지).
+- Claude에는 이름·연령·전화·이메일·생년월일을 보내지 않는다(S/P 번호만, 기존 규칙). `age`·`phone`·`email`은 채우기 전용 레코드에만 있고 `candidates`/`recommend`/`org` 응답에는 나가지 않는다.
+
+## 서식별
+1. **주요사업실적(별지 서식1)** — 두 줄 머리글(`발 주 처` 아래 `구분`·`발주처명`)을 하위 라벨로 열에 맞춤. `구분`=공공기관(선택지 문구가 없어도, 발주처 머리글 아래일 때), 발주처명=`client`(없으면 `issuer`), 완료여부=이행완료, 비고 빈칸, 계약금액 쉼표·우측 정렬(서식 문단 그대로), 사업기간 `YYYY.MM.DD.~` 두 줄(읽을 수 없으면 원문, 없으면 빈칸).
+2. **참여인력 총괄표** — 연령=만 나이(`records.js`: `p2_people_private.birth_date`, 관리자 RLS; 못 읽으면 빈칸 + 화면에 사유), 주요업무 수행능력=담당업무별 짧은 말(예: `행사 운영 총괄·일정 관리`, 사업명·`외 N건` 없음, AI도 24자 초과·실적 제목 포함이면 규칙 문구로 대체), 자격증(명부에 열이 없어 비어 있고 확인 목록에 표시), 비고 빈칸, 남는 `부문` 빈 행 삭제.
+3. **참여인력 이력사항(별지 서식5)** — `(별지 서식5` 문단(쪽 나눔)부터 다음 쪽 나눔 앞까지를 사람 수만큼 복제(총괄표 순서, 번호 재부여, 각 블록 새 쪽). 참여구분=`PM`/`<부문> 담당`(조직도 설정), 성명·소속(부서)·직책·연령, 학력: 학사 이하는 대학교 줄, 석·박사는 대학원 줄에 `<학교> <전공> 전공 (<학위>)`(학부 정보가 명부에 없어 대학교 줄은 비움), 지도교수 줄은 대표·PM의 석·박사만 `*지도교수 : `(안내 문구 제거), 해당분야근무경력=당사 재직기간, 인력구분=내부직원, 사업참여기간=RFP 사업기간, 참여율=조직도 설정 입력(기본 100%). 경력 표: 그 사람 입사 후 회사 실적 최대 12행(본 과업과 가까운 순), 참여기간 `YYYY.MM~YYYY.MM`, 비고 빈칸, 행 높이 내용 기준(고정 30084 제거)·한 쪽 예산 초과 시 뒤 행 삭제. 렌더에서 6명 모두 한 쪽씩 확인.
+4. **개인정보 동의서(별지 서식9)** — 입찰공고명=RFP 사업명(`사업명` 칸 다음 줄 → 「…」 → 파일명, 화면 사업명 입력이 우선), 인원마다 소속·직위·성명·휴대전화(`p2_people.phone`, 열이 없으면 `p2_people_private.phone`)·이메일, **동의함 ■ 체크(사용자 결정)**·동의하지 않음 □·서명 빈칸, 인원이 많으면 줄 복제, 인원 없는 줄은 체크하지 않음. 날짜줄은 연도가 없을 때만 올해.
+
+## 렌더 확인 (LibreOffice + H2Orestart, 홈 디렉터리 설치)
+설치(sudo 없음, 모두 `~/intlas-private/tools/` — 저장소 밖):
+```
+# 1) LibreOffice 25.2.7 deb 묶음을 풀어서(dpkg -x) 쓴다. 25.8은 이 환경에서 확장 Java 로더가 중단돼 25.2를 썼다.
+curl -O https://downloadarchive.documentfoundation.org/libreoffice/old/25.2.7.2/deb/x86_64/LibreOffice_25.2.7.2_Linux_x86-64_deb.tar.gz
+tar xzf LibreOffice_25.2.7.2_Linux_x86-64_deb.tar.gz && mkdir lo && for d in */DEBS/*.deb; do dpkg -x "$d" lo; done
+# 2) 25.2는 libxml2.so.2/libicu74가 필요하다(호스트는 더 새 버전). Ubuntu noble deb을 풀어 LD_LIBRARY_PATH로 건다.
+curl -O http://archive.ubuntu.com/ubuntu/pool/main/libx/libxml2/libxml2_2.9.14+dfsg-1.3ubuntu3_amd64.deb
+curl -O http://archive.ubuntu.com/ubuntu/pool/main/i/icu/libicu74_74.2-1ubuntu3_amd64.deb   # dpkg -x 로 compat/root 에 풀기
+# 3) JRE 11 (Temurin) 을 풀고 JAVA_HOME 으로 지정
+curl -L -o jre11.tar.gz "https://api.adoptium.net/v3/binary/latest/11/ga/linux/x64/jre/hotspot/normal/eclipse"
+# 4) H2Orestart 0.8.1 확장 등록
+curl -L -O https://github.com/ebandal/H2Orestart/releases/download/v0.8.1/H2Orestart.oxt
+lo/opt/libreoffice25.2/program/unopkg add --suppress-license -env:UserInstallation=file://$PWD/profile252 H2Orestart.oxt
+mkdir -p ~/.H2Orestart
+```
+**H2Orestart 0.8.1이 이 문서에서 죽는 이유와 우회**(원본 문서는 수정하지 않고 렌더용 복사본만 고친다): ① `header.xml`의 `<hc:gradation>`에서 NullPointerException, ② `tabItem pos`가 int 범위 초과(`4294707008`), ③ `cellMargin left/right/top/bottom="-1"`에서 NumberFormatException. 어느 하나라도 있으면 soffice가 `Unspecified Application Error`로 끝난다. 아래 스크립트가 세 가지를 고친다.
+```python
+#!/usr/bin/env python3   # prep_hwpx.py in.hwpx out.hwpx
+import re, sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+zin = zipfile.ZipFile(src)
+with zipfile.ZipFile(dst, 'w') as zout:
+    for n in ['mimetype'] + [n for n in zin.namelist() if n != 'mimetype']:
+        data = zin.read(n)
+        if re.search(r'section\d+\.xml$', n):
+            data = data.replace(b'left="-1" right="-1" top="-1" bottom="-1"', b'left="141" right="141" top="141" bottom="141"')
+        if n.endswith('header.xml'):
+            data = re.sub(rb'<hc:gradation\b.*?</hc:gradation>', b'', data, flags=re.S)
+            data = re.sub(rb'(<hh:tabItem\b[^>]*?\bpos=")(\d{10,})(")', rb'\g<1>0\g<3>', data)
+        zout.writestr(n, data, compress_type=zipfile.ZIP_STORED if n == 'mimetype' else zipfile.ZIP_DEFLATED)
+```
+렌더: `python3 prep_hwpx.py in.hwpx tmp.hwpx && LD_LIBRARY_PATH=compat/root/usr/lib/x86_64-linux-gnu JAVA_HOME=jre11 lo/opt/libreoffice25.2/program/soffice -env:UserInstallation=file://$PWD/profile252 --headless --convert-to pdf --outdir out tmp.hwpx && pdftoppm -f 67 -l 67 -r 70 -png out/tmp.pdf out/p` (한 번 도는 데 약 20초).
+
+확인한 쪽(합성 6명·8건으로 채운 결과를 `~/intlas-private/renders/`에서 육안 확인, 원본과 같은 쪽 비교): 서식1 표(67쪽), 투입인력 총괄표(72쪽), 실행조직도(71쪽), 서식5 이력사항 6쪽(각 한 쪽, 경력 12행이 쪽 안에 들어감), 서식9 동의서(86쪽). 고친 것: 행 높이 추정이 크게 나와 서식1 행이 6682로 부풀던 것(숫자 너비 0.52·구두점 0.3으로 보정), 파란 예시 글자모양, 쓰지 않은 예시·빈 행. LibreOffice 렌더는 근사치이므로 **최종 확인은 한컴오피스**에서(5글자 합성 이름이 4글자 칸에서 줄바꿈되는 것은 합성 이름 탓).
+
+## 알려진 한계 / 감독자 확인
+- 자격증: 명부(p2_people)에 열이 없어 비워 두고 확인 목록에 올린다. 열이 생기면 `certificates` 필드(배열 또는 문자열)만 레코드에 실으면 된다.
+- 학력: 명부에 최종 학위 한 건뿐이라 석·박사는 대학원 줄에만 적고 대학교 줄은 비운다(학부 정보를 지어내지 않기 위해).
+- 경력 표: 회사 실적을 사람에게 배정하는 자료가 없어 입사 후 연도의 회사 실적을 본 과업과 가까운 순으로 넣고 `담당업무`는 그 사람의 조직도 담당업무다. 개인 참여 여부는 제출 전에 확인해야 한다.
+- 동의서 `소속`은 부서(없으면 회사명)로 채운다.
+- 한컴오피스에서의 줄바꿈·쪽 넘침은 LibreOffice와 다를 수 있다.
