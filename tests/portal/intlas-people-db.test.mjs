@@ -11,6 +11,9 @@ const people = [
   { email: 'p2-synthetic-b@intw.co.kr' },
 ].map((x, i) => ({ ...x, id: `00000000-0000-0000-0000-00000000000${i + 1}`, session: `10000000-0000-0000-0000-00000000000${i + 1}` }));
 
+const a_email = people[1].email;
+const b_email = people[2].email;
+
 test('INTLAS people: directory is public-fields only, self-edit is whitelisted, photo path is pinned, reorder is manager-only', async (t) => {
   const db = new PGlite();
   t.after(() => db.close());
@@ -31,7 +34,17 @@ test('INTLAS people: directory is public-fields only, self-edit is whitelisted, 
     grant execute on function storage.foldername(text) to authenticated;
   `);
   for (const f of ['20261202093525_p2_portal.sql', '20261203012606_p2_workspace_roles.sql', '20261203023138_p2_parity.sql',
-    '20261203040638_p2_people_private.sql', '20261203052138_p2_people_education.sql', '2026120400xxxx_intlas_people.sql']) await db.exec(await read(f));
+    '20261203040638_p2_people_private.sql', '20261203052138_p2_people_education.sql']) await db.exec(await read(f));
+  // 인사 마이그레이션(person_key·phone·hr_note)은 vault 가 필요해 그대로 못 돌리므로 같은 열만 만든다.
+  await db.exec(`alter table p2_people add column person_key text unique;
+    alter table p2_people_private add column phone text, add column hr_note text;
+    create table p2_access_cards (access_no text primary key, employee_id text);`);
+  await db.query(`insert into p2_people (employee_id,email,name,department,position,work_type,employment_status,education_school,person_key) values
+    ('T-1',$1,'가나다','기획실','매니저','상근','재직','합성대학교','INTW-0001'),
+    ('T-2',$2,'라마바','개발팀','대리','상근','재직',null,'INTW-0002'),
+    ('T-3',null,'퇴사자','개발팀','사원','상근','퇴사',null,'INTW-0003')`, [a_email, b_email]);
+  await db.exec(`insert into p2_people_private (employee_id, phone) values ('T-1','010-9999-0000')`);
+  await db.exec(await read('2026120400xxxx_intlas_people.sql'));
   for (const { id, session, email } of people) {
     await db.query('insert into auth.users values ($1,$2,now(),null)', [id, email]);
     await db.query('insert into auth.sessions values ($1,$2,null)', [session, id]);
@@ -39,10 +52,6 @@ test('INTLAS people: directory is public-fields only, self-edit is whitelisted, 
   }
   await db.query("insert into p2_private.owner_emails values (encode(sha256(convert_to($1,'UTF8')),'hex'))", [people[0].email]);
   const [owner, a, b] = people;
-  await db.query(`insert into p2_people (employee_id,email,name,department,position,work_type,employment_status,education_school) values
-    ('T-1',$1,'가나다','기획실','매니저','상근','재직','합성대학교'),
-    ('T-2',$2,'라마바','개발팀','대리','상근','재직',null),
-    ('T-3',null,'퇴사자','개발팀','사원','상근','퇴사',null)`, [a.email, b.email]);
   const as = async (who) => {
     await db.exec('reset role; set role authenticated');
     await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub: who.id, email: who.email, session_id: who.session, amr: [{ method: 'oauth' }] })]);
@@ -52,7 +61,12 @@ test('INTLAS people: directory is public-fields only, self-edit is whitelisted, 
   await as(a);
   const dir = (await db.query('select * from public.p2_directory()')).rows;
   assert.deepEqual(dir.map((r) => r.employee_id).sort(), ['T-1', 'T-2']);
-  assert.equal('education_school' in dir[0], false);
+  assert.equal(dir.find((r) => r.employee_id === 'T-1').education_school, '합성대학교'); // 동료 학력까지 보인다
+  assert.equal(dir.find((r) => r.employee_id === 'T-1').person_key, 'INTW-0001');
+  assert.equal(['birth_date', 'address', 'hr_note', 'personal_email', 'rrn'].some((k) => k in dir[0]), false); // 민감 항목은 없다
+  // 전화번호는 p2_people.phone 한 곳으로 합쳐졌다
+  assert.equal(dir.find((r) => r.employee_id === 'T-1').phone, '010-9999-0000');
+  assert.equal((await db.query("select count(*)::int n from information_schema.columns where table_name='p2_people_private' and column_name='phone'")).rows[0].n, 0);
   assert.equal((await db.query('select count(*)::int n from p2_people')).rows[0].n, 1);
   await as(owner);
   assert.equal((await db.query('select count(*)::int n from public.p2_directory()')).rows[0].n, 3);
@@ -81,10 +95,17 @@ test('INTLAS people: directory is public-fields only, self-edit is whitelisted, 
   await as(a);
   await db.query("insert into p2_people_career (employee_id,kind,title) values ('T-1','자격','합성 자격증')");
   await assert.rejects(db.query("insert into p2_people_career (employee_id,kind,title) values ('T-2','경력','남의 것')"), { code: '42501' });
-  await as(b);
-  assert.equal((await db.query('select count(*)::int n from p2_people_career')).rows[0].n, 0);
   await as(owner);
-  assert.equal((await db.query('select count(*)::int n from p2_people_career')).rows[0].n, 1);
+  await db.query("insert into p2_people_career (employee_id,kind,title) values ('T-3','경력','퇴사자 경력')");
+  await db.query("insert into p2_performance (record_key,title,owner_email) values ('PF-1','합성 사업',$1)", [a_email]);
+  assert.equal((await db.query('select count(*)::int n from p2_people_career')).rows[0].n, 2);
+  // 동료(재직)의 경력은 보이고, 퇴사자 경력·남의 실적 표는 안 보인다. 담당 실적은 함수로만 열린다.
+  await as(b);
+  assert.deepEqual((await db.query('select employee_id from p2_people_career')).rows.map((r) => r.employee_id), ['T-1']);
+  assert.equal((await db.query('select count(*)::int n from p2_performance')).rows[0].n, 0);
+  assert.equal((await db.query("select count(*)::int n from public.p2_person_performance('T-1')")).rows[0].n, 1);
+  assert.equal((await db.query("select count(*)::int n from public.p2_person_performance('T-3')")).rows[0].n, 0);
+  await assert.rejects(db.query("insert into p2_people_career (employee_id,kind,title) values ('T-1','경력','위조')"), { code: '42501' });
 
   // 조직도 순서 저장은 관리자만.
   await as(a);

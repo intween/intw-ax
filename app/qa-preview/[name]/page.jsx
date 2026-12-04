@@ -20,9 +20,9 @@ export default async function Page({ params }) {
     case 'signin': return <Portal initialSession={{ role: 'signed_out' }} />;
     case 'home': return <Portal initialSession={{ role: 'owner', manage: true }} />;
     case 'people': return shell('people', <PeopleDirectory manage preview={previewPeople} />, { title: '구성원', description: '이름·부서로 찾고, 눌러서 전체 프로필을 확인하세요.' });
-    case 'profile': return shell('people', <ProfileClient id="SYN-003" preview={previewProfile('full', false)} />);
-    case 'profile-self': return shell('people', <ProfileClient id="SYN-003" preview={previewProfile('full', true)} />);
-    case 'profile-basic': return shell('people', <ProfileClient id="SYN-003" preview={{ ...previewProfile('basic'), manage: false, role: 'member' }} />);
+    case 'profile': return shell('people', <ProfileClient id="SYN-003" preview={previewProfile(true, false)} />);
+    case 'profile-self': return shell('people', <ProfileClient id="SYN-003" preview={previewProfile(true, true)} />);
+    case 'profile-basic': return shell('people', <ProfileClient id="SYN-003" preview={previewProfile(false, false)} />);
     case 'org': return shell('organization', <OrgChart manage preview={previewPeople} />, { title: '조직도' });
     case 'org-readonly': return shell('organization', <OrgChart manage={false} preview={previewPeople} />, { title: '조직도' });
     case 'output': return shell('output', <OutputHub manage />, { title: '문서 출력', description: '필요한 문서를 골라 누르세요.' });

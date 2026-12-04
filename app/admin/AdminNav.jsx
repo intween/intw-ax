@@ -9,6 +9,7 @@ export const adminItems = [
   ['/admin', '관리자 홈', 'home', false],
   ['/admin/people', '인력 데이터', 'people', false],
   ['/admin/performance', '실적 데이터', 'chart', false],
+  ['/admin/cards', '출입번호', 'key', false],
   ['/admin/access', '계정·권한', 'key', true],
   ['/admin/activity', '활동 기록', 'clock', true],
   ['/admin/display', '화면 설정', 'settings', true],

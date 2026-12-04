@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import Avatar from '../../components/people/Avatar';
 import { api } from '../../components/portal-ui';
-import { filterPeople, optionsOf } from '../../lib/people.mjs';
+import { filterPeople, optionsOf, personHref } from '../../lib/people.mjs';
 
 const empty = { q: '', department: '', position: '', status: '재직', workType: '' };
 
@@ -45,9 +45,9 @@ export default function PeopleDirectory({ manage, preview }) {
     </div>
     {!shown.length ? <p className="portal-empty">조건에 맞는 구성원이 없습니다.</p> : view === 'cards'
       ? <ul className="il-people-grid">{shown.map((p) => <li key={p.employee_id}>
-        <Link href={`/people/${encodeURIComponent(p.employee_id)}`} className="il-person">
+        <Link href={personHref(p)} className="il-person">
           <Avatar person={p} size={64} />
-          <span className="il-person-main"><strong>{p.name}</strong>
+          <span className="il-person-main"><strong>{p.name}{p.person_key && <small> {p.person_key}</small>}</strong>
             <span>{[p.position, p.department].filter(Boolean).join(' · ') || '소속 미지정'}</span>
             <small>{p.email ?? ''}</small></span>
           <span className="il-person-tags"><span className="badge">{p.work_type}</span>{p.employment_status === '퇴사' && <span className="badge warn">퇴사</span>}</span>
@@ -55,7 +55,7 @@ export default function PeopleDirectory({ manage, preview }) {
       : <div className="portal-card table-wrap"><table>
         <thead><tr><th scope="col">이름</th><th scope="col">부서</th><th scope="col">직위</th><th scope="col">근무형태</th><th scope="col">이메일</th><th scope="col">연락처</th></tr></thead>
         <tbody>{shown.map((p) => <tr key={p.employee_id}>
-          <td><Link href={`/people/${encodeURIComponent(p.employee_id)}`}>{p.name}</Link>{p.employment_status === '퇴사' && <> <span className="badge warn">퇴사</span></>}</td>
+          <td><Link href={personHref(p)}>{p.name}</Link>{p.employment_status === '퇴사' && <> <span className="badge warn">퇴사</span></>}</td>
           <td>{p.department ?? '—'}</td><td>{p.position ?? '—'}</td><td>{p.work_type}</td><td>{p.email ?? '—'}</td><td>{p.phone ?? '—'}</td></tr>)}</tbody>
       </table></div>}
     {manage && <p className="muted">기획실·인사팀·Owner는 퇴사자도 볼 수 있고, <Link href="/admin/people">관리자 › 인력 데이터</Link>에서 엑셀로 일괄 수정할 수 있습니다.</p>}

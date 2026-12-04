@@ -11,7 +11,7 @@ export default function RootLayout({ children }) {
   return <html lang="ko"><body>
     {children}
     <footer className="il-footer">
-      <span>© INTWEEN. All rights reserved.</span>
+      <span>© 2027 INTWEEN. All rights reserved.</span>
       <span>Developed by <a href="https://khkim1729.github.io/" target="_blank" rel="noopener">Kyeonghun Kim</a></span>
     </footer>
   </body></html>;

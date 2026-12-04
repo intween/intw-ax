@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanCareer, cleanPatch, filterPeople, moveCard, movesBetween, optionsOf, profileSections, toColumns, UNASSIGNED, MASKED_RRN } from '../../lib/people.mjs';
+import { cleanCard } from '../../lib/access-cards.mjs';
+import { personHref, cleanCareer, cleanPatch, filterPeople, moveCard, movesBetween, optionsOf, profileSections, toColumns, UNASSIGNED, MASKED_RRN } from '../../lib/people.mjs';
 import { isJpeg, photoName } from '../../lib/people-photo.mjs';
 
 const rows = [
@@ -55,9 +56,9 @@ test('photoName: DB 함수와 같은 규칙, JPEG 확인은 바이트로', () =>
 });
 
 test('profileSections: 값이 있는 항목만, 새 열(사번·출입번호)도 자동 표시', () => {
-  const sections = profileSections({ department: '기획실', hired_on: null, email: 'a@example.test', access_no: 'A-1', education_school: '합성대' });
+  const sections = profileSections({ department: '기획실', hired_on: null, email: 'a@example.test', person_key: 'INTW-0001', education_school: '합성대' });
   const keys = sections.flatMap((s) => s.items.map((i) => i.key));
-  assert.ok(keys.includes('access_no') && keys.includes('education_school') && keys.includes('hired_on'));
+  assert.ok(keys.includes('person_key') && keys.includes('education_school') && keys.includes('hired_on'));
   assert.ok(!keys.includes('address'));
   assert.equal(MASKED_RRN.includes('*'), true);
 });
@@ -90,4 +91,18 @@ test('movesBetween: 끝에 놓아도 칸 전체 번호가 저장되어 새로고
   const after = moveCard(cols, 'c', 'X', 2);
   const saved = movesBetween(cols, after);
   assert.deepEqual(saved.filter((m) => m.department === 'X').map((m) => [m.employee_id, m.sort_order]), [['a', 0], ['b', 1], ['c', 2]]);
+});
+
+test('personHref: 사번이 있으면 사번, 없으면 관리번호', () => {
+  assert.equal(personHref({ person_key: 'INTW-0012', employee_id: 'X 1' }), '/people/INTW-0012');
+  assert.equal(personHref({ employee_id: 'R001' }), '/people/R001');
+  assert.equal(personHref({ employee_id: 'A/B' }), '/people/A%2FB');
+});
+
+test('cleanCard: 4자리 번호·필수 이름·길이 검증', () => {
+  assert.equal(cleanCard({ access_no: '0007', holder_name: '가나다', registered: true }).row.registered, true);
+  assert.ok(cleanCard({ access_no: '7', holder_name: 'x' }).error);
+  assert.ok(cleanCard({ access_no: '0007', holder_name: ' ' }).error);
+  assert.ok(cleanCard({ access_no: '0007', holder_name: 'x', note: 'n'.repeat(400) }).error);
+  assert.equal(cleanCard({ access_no: '0007', holder_name: 'x', employee_id: '' }).row.employee_id, null);
 });

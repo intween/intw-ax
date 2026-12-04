@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Avatar from '../../../components/people/Avatar';
 import { api, Feedback, submit, useActivity } from '../../../components/portal-ui';
 import { toJpegUnder } from '../../../lib/image-resize.js';
-import { CAREER_KINDS, MASKED_RRN, MAX_PHOTO_BYTES, profileSections, showDate } from '../../../lib/people.mjs';
+import { CAREER_KINDS, MAX_PHOTO_BYTES, profileSections, showDate } from '../../../lib/people.mjs';
 
 const dateKeys = new Set(['hired_on', 'left_on', 'birth_date']);
 const shown = (key, value) => (dateKeys.has(key) ? showDate(value) : value) ?? '—';
@@ -47,6 +47,7 @@ function EditForm({ data, onSave, onCancel, busy }) {
         <Field name="birth_date" label="생년월일" defaultValue={merged.birth_date} type="date" />
         <Field label="성별"><select name="gender" defaultValue={merged.gender ?? ''}><option value="">—</option><option>남</option><option>여</option></select></Field>
         <Field name="address" label="주소" defaultValue={merged.address} max={200} wide />
+        <Field name="hr_note" label="인사 메모" defaultValue={merged.hr_note} max={1000} wide />
       </>}
     </div>
     <div className="portal-actions" style={{ marginTop: 16 }}>
@@ -56,9 +57,15 @@ function EditForm({ data, onSave, onCancel, busy }) {
   </form>;
 }
 
-function RrnRow({ id }) {
+// 주민번호: 가린 값이 기본. Owner 만 “보기”(30초 뒤 자동으로 다시 가림). 원문은 상태에만 잠깐 두고 저장·캐시하지 않는다.
+function RrnRow({ id, masked, canReveal }) {
   const [state, setState] = useState({ value: null, pending: false, error: '' });
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!state.value) return undefined;
+    const timer = setTimeout(() => setState({ value: null }), 30_000);
+    return () => clearTimeout(timer);
+  }, [state.value]);
   async function reveal() {
     setBusy(true);
     try {
@@ -67,12 +74,13 @@ function RrnRow({ id }) {
     } catch (error) { setState({ error: error.message }); } finally { setBusy(false); }
   }
   return <div className="il-rrn">
-    <dt>주민등록번호 <span className="badge">Owner 전용</span></dt>
-    <dd>{state.value ? <code>{state.value}</code> : <code aria-label="가려진 값">{MASKED_RRN}</code>}{' '}
-      {state.value
+    <dt>주민등록번호 <span className="badge">{canReveal ? 'Owner만 원문' : '가림'}</span></dt>
+    <dd>{state.value ? <code>{state.value}</code> : <code aria-label="가려진 값">{masked ?? '미등록'}</code>}{' '}
+      {canReveal && masked && (state.value
         ? <button type="button" onClick={() => setState({ value: null })}>숨기기</button>
-        : <button type="button" disabled={busy} onClick={reveal}>보기</button>}
-      {state.pending && <small> 준비 중입니다(암호화 보관 기능 적용 후 열립니다).</small>}
+        : <button type="button" disabled={busy} onClick={reveal}>보기</button>)}
+      {state.value && <small> 30초 뒤 자동으로 가립니다.</small>}
+      {state.pending && <small> 준비 중입니다.</small>}
       {state.error && <small role="alert"> {state.error}</small>}</dd>
   </div>;
 }
@@ -127,10 +135,10 @@ export default function ProfileClient({ id, preview }) {
 
   if (error) return <><Link href="/people" className="ax-back">← 구성원</Link><p className="portal-error" role="alert">{error}</p></>;
   if (!data) return <p className="portal-progress" role="status">프로필을 불러오는 중…</p>;
-  const { person, manage, self, level } = data;
-  const canEdit = level === 'full' && (self || manage);
-  const sections = profileSections({ ...person, ...(data.private ?? {}) }, []);
-  if (data.rrn && !sections.some((section) => section.title.startsWith('인적사항'))) sections.push({ title: '인적사항(관리자 전용)', items: [] });
+  const { person, manage, self } = data;
+  const canEdit = self || manage;
+  const sections = profileSections({ ...person, ...(data.private ?? {}) }, ['person_key']);
+  if (manage && !sections.some((section) => section.title.startsWith('인적사항'))) sections.push({ title: '인적사항(관리자 전용)', items: [] });
 
   function save(fields) {
     run('프로필 저장 중', async () => { await submit(url, { action: 'profile', fields }); setEditing(false); await reload(); setMessage({ text: '프로필을 저장했습니다.' }); });
@@ -172,22 +180,22 @@ export default function ProfileClient({ id, preview }) {
       </div>
     </section>
     <Feedback {...status} />
-    {level === 'basic' && <p className="notice">공개 정보만 표시됩니다. 학력·경력 등 전체 정보는 본인과 인사팀(기획실)만 볼 수 있습니다.</p>}
     {editing && canEdit && <EditForm data={data} onSave={save} onCancel={() => setEditing(false)} busy={Boolean(status.busy)} />}
-    {level === 'basic'
-      ? <section className="portal-card"><dl className="il-dl">
-        {[['department', '부서'], ['position', '직위'], ['work_type', '근무형태'], ['email', '이메일'], ['phone', '연락처'], ['hired_on', '입사일']].map(([key, label]) =>
-          person[key] ? <div key={key}><dt>{label}</dt><dd>{shown(key, person[key])}</dd></div> : null)}</dl></section>
-      : <>{sections.map((section) => <section className="portal-card" key={section.title}>
-        <h2>{section.title}</h2>
-        <dl className="il-dl">{section.items.map(({ key, label, value }) => <div key={key}><dt>{label}</dt><dd>{shown(key, value)}</dd></div>)}
-          {section.title.startsWith('인적사항') && data.rrn && <RrnRow id={person.employee_id} />}</dl>
-      </section>)}
-        <Career data={data} reload={reload} run={run} />
+    {sections.map((section) => <section className="portal-card" key={section.title}>
+      <h2>{section.title}</h2>
+      <dl className="il-dl">{section.items.map(({ key, label, value }) => <div key={key}><dt>{label}</dt><dd>{shown(key, value)}</dd></div>)}
+        {section.title.startsWith('인적사항') && manage && <RrnRow id={person.person_key ?? person.employee_id} masked={data.rrnMasked} canReveal={data.rrn} />}</dl>
+    </section>)}
+    <section className="portal-card"><h2>출입번호</h2>
+      {data.accessCards.length ? <ul className="il-cards">{data.accessCards.map((card) => <li key={card.access_no}><strong>{card.access_no}</strong>
+        {!card.registered && <span className="badge warn">미등록</span>}{card.note && <span className="muted"> {card.note}</span>}</li>)}</ul>
+        : <p className="portal-empty">등록된 출입번호가 없습니다.</p>}
+      {manage && <p className="muted"><Link href="/admin/cards">관리자 › 출입번호</Link>에서 추가·수정합니다.</p>}</section>
+    <Career data={data} reload={reload} run={run} />
         <section className="portal-card"><h2>수행실적 <small className="muted">담당자로 지정된 실적 {data.performance.length}건</small></h2>
           {data.performance.length ? <div className="table-wrap"><table>
             <thead><tr><th scope="col">연도</th><th scope="col">사업명</th><th scope="col">발주처</th><th scope="col">분야</th></tr></thead>
-            <tbody>{data.performance.map((r) => <tr key={r.record_key}><td>{r.year ?? '—'}</td><td>{r.title}</td><td>{r.client ?? '—'}</td><td>{r.category ?? '—'}</td></tr>)}</tbody>
-          </table></div> : <p className="portal-empty">담당자로 지정된 실적이 없습니다. 실적의 ‘담당자 이메일’이 이 사람의 이메일과 같으면 여기에 나타납니다.</p>}</section></>}
+            <tbody>{data.performance.map((r) => <tr key={r.record_key}><td style={{ whiteSpace: "nowrap" }}>{r.year ?? "—"}</td><td>{r.title}</td><td>{r.client ?? '—'}</td><td>{r.category ?? '—'}</td></tr>)}</tbody>
+          </table></div> : <p className="portal-empty">담당자로 지정된 실적이 없습니다. 실적의 ‘담당자 이메일’이 이 사람의 이메일과 같으면 여기에 나타납니다.</p>}</section>
   </div>;
 }

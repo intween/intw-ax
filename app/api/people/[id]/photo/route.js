@@ -1,18 +1,19 @@
 import { activeRoles, allRoles, denied, portalSession, reply, sameOrigin } from '../../../../../lib/session';
 import { MAX_PHOTO_BYTES } from '../../../../../lib/people.mjs';
 import { isJpeg, photoName, PHOTO_BUCKET } from '../../../../../lib/people-photo.mjs';
-import { readOwnOrManaged } from '../../../../../lib/people-api.mjs';
+import { canEditPerson, resolvePerson } from '../../../../../lib/people-api.mjs';
 
 // 프로필 사진: 본인 또는 관리자. 브라우저가 JPEG 1MB 이하로 줄여 보내고, 서버가 크기·형식을 다시 확인한다.
 async function guard(request, params) {
   if (!sameOrigin(request)) return { response: reply({ error: '요청 출처를 확인해 주세요.' }, 403) };
-  const { id } = await params;
+  const { id: key } = await params;
   const { db, role, email } = await portalSession();
   if (!activeRoles.includes(role)) return { response: denied(role) };
-  const found = await readOwnOrManaged(db, id);
-  if (found.error || !found.data) return { response: reply({ error: '수정할 수 있는 구성원이 아닙니다.' }, 403) };
   const manage = allRoles.includes(role);
-  if (!manage && !(found.data.email && found.data.email === email)) return { response: denied(role) };
+  const found = await resolvePerson(db, key);
+  if (found.error || !found.person) return { response: reply({ error: '수정할 수 있는 구성원이 아닙니다.' }, 403) };
+  if (!canEditPerson(found.person, email, manage)) return { response: denied(role) };
+  const id = found.person.employee_id;
   return { db, id, manage };
 }
 

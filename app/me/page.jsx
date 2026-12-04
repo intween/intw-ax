@@ -10,8 +10,8 @@ export const metadata = { title: '내 프로필', robots: { index: false, follow
 export default async function Page() {
   const { db, role, email } = await portalSession({ readOnly: true });
   if (db && email) {
-    const { data } = await db.from('p2_people').select('employee_id').eq('email', email).maybeSingle();
-    if (data?.employee_id) redirect(`/people/${encodeURIComponent(data.employee_id)}`);
+    const { data } = await db.from('p2_people').select('employee_id,person_key').eq('email', email).maybeSingle();
+    if (data?.employee_id) redirect(`/people/${encodeURIComponent(data.person_key ?? data.employee_id)}`);
   }
   return workPage({ active: 'people', title: '내 프로필', description: '명부에 내 이메일로 등록된 정보가 아직 없습니다. 인사팀이 명부에 등록하면 전체 프로필이 열립니다.' },
     () => <AccountProfile />);

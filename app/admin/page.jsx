@@ -8,6 +8,7 @@ export const metadata = { title: '관리자 홈' };
 const cards = [
   ['/admin/people', '인력 데이터', '통합명부를 엑셀로 한꺼번에 갱신하고, 한 사람씩 수정합니다.', 'people', false],
   ['/admin/performance', '실적 데이터', '실적 엑셀을 가져오고 비어 있거나 겹치는 항목을 점검합니다.', 'chart', false],
+  ['/admin/cards', '출입번호', '4자리 출입번호를 추가·수정하고 구성원에게 연결합니다.', 'key', false],
   ['/people/org', '조직도 편집', '끌어서 부서를 옮기고 순서를 바꿉니다.', 'org', false],
   ['/certificates', '증명서 발급', '재직·경력증명서 발급과 메일 발송, 양식 관리.', 'shield', false],
   ['/rfp?tool=plan', '예시 문서·서식', '제안서 도구의 ‘예시 문서’에서 샘플을 올리고 지웁니다.', 'folder', false],

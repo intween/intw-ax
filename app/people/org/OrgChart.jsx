@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Avatar from '../../../components/people/Avatar';
 import { api, submit } from '../../../components/portal-ui';
-import { moveCard, movesBetween, toColumns, UNASSIGNED } from '../../../lib/people.mjs';
+import { moveCard, movesBetween, personHref, toColumns, UNASSIGNED } from '../../../lib/people.mjs';
 
 /**
  * 조직도. 관리자(edit)는 세 가지 방법으로 옮길 수 있다.
@@ -132,7 +132,7 @@ export default function OrgChart({ manage, preview }) {
             onBlur={() => grabbed === person.employee_id && setGrabbed(null)}
             onDragEnd={() => { setDrag(null); setOver(null); }}>
             <Avatar person={person} size={40} />
-            <span className="il-org-name"><Link href={`/people/${encodeURIComponent(person.employee_id)}`} draggable={false}>{person.name}</Link>
+            <span className="il-org-name"><Link href={personHref(person)} draggable={false}>{person.name}</Link>
               <small>{[person.position, person.work_type].filter(Boolean).join(' · ')}</small></span>
             {manage && <select aria-label={`${person.name} 부서 이동`} className="il-move" value={column.department}
               onChange={(e) => place(person.employee_id, e.target.value, Infinity)}>
