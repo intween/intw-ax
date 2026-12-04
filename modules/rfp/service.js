@@ -109,7 +109,7 @@ export const actions = {
     const applied = applyTeamPlan(staff, plan).map(p => ({ ...p, projects: projectsFor(p, works, plan) }));
     const out = fillHwpx(bytes, { fileName: name, mappings: json(form, 'mappings', undefined), staff: applied, performance, team: plan, projectName, period: periodOf(text) });
     const { verification, missing: missingValues, ...rest } = out.report;
-    const summary = { ...rest, checks: checksOf(missingValues, staff, performance, notes), verification: { matchedStaffIds: verification.matchedStaffIds, matchedPerformanceIds: verification.matchedPerformanceIds, missingStaffIds: verification.missingStaffIds, missingPerformanceIds: verification.missingPerformanceIds, checkedCells: verification.checkedCells, missingFields: verification.missingFields } };
+    const summary = { ...rest, checks: checksOf(missingValues, staff, performance, notes), sensitive: staff.some(p => p.age !== undefined || p.phone || p.email), verification: { matchedStaffIds: verification.matchedStaffIds, matchedPerformanceIds: verification.matchedPerformanceIds, missingStaffIds: verification.missingStaffIds, missingPerformanceIds: verification.missingPerformanceIds, checkedCells: verification.checkedCells, missingFields: verification.missingFields } };
     // 일부 인력·실적이 서식에 다 들어가지 않아도 파일은 내준다. 빠진 사람은 경고로 알린다.
     const missing = staff.filter(p => verification.missingStaffIds.includes(String(p.id))).map(p => p.name).filter(Boolean);
     if (missing.length) summary.warnings = [`서식에 자리가 없어 넣지 못한 인력: ${missing.slice(0, 10).join(', ')}${missing.length > 10 ? ` 외 ${missing.length - 10}명` : ''}. 한컴에서 행을 추가해 주세요.`, ...summary.warnings];

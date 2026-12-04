@@ -191,7 +191,7 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
     const usePlan = orgPlan || apply.result?.plan;
     const form = prepareForm(await serverCopy(template), {
       staffIds: JSON.stringify(staff), performanceIds: JSON.stringify(perfIds), format,
-      ...(title.trim() ? { projectName: title.trim() } : {}),
+      ...(title.trim().length >= 6 ? { projectName: title.trim() } : {}),
       ...(usePlan ? { plan: JSON.stringify(usePlan) } : {}),
       ...(preview ? { preview: '1' } : {}), ...(mapping.trim() ? { mappings: mapping } : {}),
     });
@@ -204,11 +204,11 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
         const pdf = await hwpxToPdf(bytes, progress);
         progress(null);
         download(new Blob([pdf.bytes], { type: 'application/pdf' }), result.fileName.replace(/\.hwpx$/i, '') + '.pdf');
-        keepForm(bytes, result.fileName, perfIds.length);
+        if (!result.report.sensitive) keepForm(bytes, result.fileName, perfIds.length);
         return { ...result, saved: `PDF ${pdf.pages}쪽` };
       }
       download(new Blob([bytes], { type: 'application/hwp+zip' }), result.fileName);
-      keepForm(bytes, result.fileName, perfIds.length);
+      if (!result.report.sensitive) keepForm(bytes, result.fileName, perfIds.length);
       return { ...result, saved: 'HWPX' };
     }
     return result;
@@ -335,6 +335,7 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
       {result && <div className={result.downloadBlocked ? 'rfp-err' : 'rfp-ok'}>
         <strong>{result.downloadBlocked ? '일부 자료가 미반영되어 다운로드를 보류했습니다.' : '산출물 재열기 검증 통과'}</strong>
         {result.saved && !result.downloadBlocked && <div>{result.saved} 파일을 내려받았습니다.{display.activity && <> <a href="/activity">활동 기록 보기</a></>}</div>}
+        {result.report.sensitive && <p className="muted">연령·연락처가 들어 있어 팀 공유 작업함에는 자동 저장하지 않았습니다.</p>}
         {result.saved && !result.downloadBlocked && <div className="rfp-next">{formSaver.view}
           <button type="button" onClick={() => onContinue('plan', 'rfp', template)}>→ 세부계획안 작성으로 이어가기</button>
           <button type="button" onClick={() => onContinue('works')}>작업함 보기</button>

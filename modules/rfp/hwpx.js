@@ -402,7 +402,7 @@ export function periodText(record,format='day'){
   let a=dateParts(record.startDate),b=dateParts(record.endDate);
   if(!a||!b){const both=[...String(record.period??'').matchAll(/\d{4}\s*[.\-/년]\s*\d{1,2}(?:\s*[.\-/월]\s*\d{1,2})?/g)].map(m=>dateParts(m[0]));if(both.length>=2){a=a||both[0];b=b||both.at(-1);}}
   if(!a||!b)return typeof record.period==='string'?record.period.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').trim().slice(0,200):'';
-  const day=x=>`${x[0]}.${x[1]}.${x[2]||'01'}.`,month=x=>`${x[0]}.${x[1]}`;
+  const day=x=>x[2]?`${x[0]}.${x[1]}.${x[2]}.`:`${x[0]}.${x[1]}.`,month=x=>`${x[0]}.${x[1]}`;
   return format==='month'?`${month(a)}~${month(b)}`:`${day(a)}~\n${day(b)}`;
 }
 function safeValue(record,field,kind,index,opts={}){
@@ -698,7 +698,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       const all=descendants(headerDoc,'charPr'),pr=all.find(n=>n.getAttribute('id')===id);
       if(pr&&!dark(pr.getAttribute('textColor'))){
         const copy=pr.cloneNode(true),next=String(Math.max(...all.map(n=>Number(n.getAttribute('id'))||0))+1);
-        copy.setAttribute('id',next);copy.setAttribute('textColor','#000000');pr.parentNode.appendChild(copy);
+        copy.setAttribute('id',next);charHeights.set(String(next),Number(pr.getAttribute('height'))||0);copy.setAttribute('textColor','#000000');pr.parentNode.appendChild(copy);
         pr.parentNode.setAttribute('itemCnt',String(children(pr.parentNode,'charPr').length));headerChanged=true;out=next;
       }
     }catch{out=id;}

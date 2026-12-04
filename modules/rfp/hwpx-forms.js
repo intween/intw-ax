@@ -157,6 +157,7 @@ export function createForms(kit) {
     if (i1 < 0 || i2 < 0) return { blocks: 0 };
     let start = i1; for (let j = i1; j >= 0; j--) if (paras[j].getAttribute('pageBreak') === '1') { start = j; break; }
     let end = paras.length; for (let k = i2 + 1; k < paras.length; k++) if (paras[k].getAttribute('pageBreak') === '1') { end = k; break; }
+    if (end === paras.length) end = Math.min(paras.length, i2 + 4); // 쪽 나눔이 없으면 경력 표 뒤 안내 문단까지만 블록으로 본다
     const original = paras.slice(start, end), anchor = paras[end] || null;
     // 문단·표 번호가 겹치지 않게 복제본에 새 번호를 준다.
     let maxId = 0; for (const node of [...descendants(doc.documentElement, 'p'), ...descendants(doc.documentElement, 'tbl')]) maxId = Math.max(maxId, Number(node.getAttribute('id')) || 0);
@@ -225,7 +226,9 @@ export function createForms(kit) {
     let grid = gridFor(table);
     const cells = cellList(grid);
     if (!cells) return;
-    const dataIdx = grid.length - 1;
+    // 머리글 2줄 다음이 데이터 행. 여러 빈 행이 있으면 첫 줄만 남기고 지운다.
+    if (grid.length > 3 && removeRows(table, grid, grid.slice(3).map((_, i) => i + 3))) grid = gridFor(table);
+    const dataIdx = 2;
     const projects = (person.projects || []).filter(p => p?.name);
     // 데이터 행은 내용 높이(두 줄 기준)로 줄이고 표 높이를 다시 맞춘다.
     for (const c of grid[dataIdx]) sizeOf(c)?.setAttribute('height', '2400');
