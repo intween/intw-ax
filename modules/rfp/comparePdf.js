@@ -33,7 +33,7 @@ function blocks(report) {
 export async function comparisonPdf(report) {
   const pdf = await PDFDocument.create(); pdf.registerFontkit(fontkit);
   const items = blocks(report);
-  const header = ['INTWEEN Atlas · 제안서 도구', '제안요청서 개정 비교'];
+  const header = ['INTLAS · 제안서 도구', '제안요청서 개정 비교'];
   const font = await loadFontSet(pdf, 400, [...header, ...items.map(b => b.t)].join(''));
   const W = 595, H = 842, M = 48; let page, y;
   const add = () => { page = pdf.addPage([W, H]); y = H - M; };

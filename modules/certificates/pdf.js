@@ -47,7 +47,7 @@ export async function certificatePdf(person, { company = {}, seal } = {}) {
   const pdf = await PDFDocument.create(); pdf.registerFontkit(fontkit);
   const corpus = [view.title, view.sentence, view.issued, view.company, view.ceo, view.address, '대표이사 (인)', ...view.rows.flat(2)].join('');
   const font = await loadFontSet(pdf, 400, corpus), heavy = await loadFontSet(pdf, 700, corpus);
-  pdf.setTitle(`${CERT_KINDS[view.kind]} - ${person.name}`); pdf.setProducer('INTLAS'); pdf.setCreator('INTWEEN Atlas');
+  pdf.setTitle(`${CERT_KINDS[view.kind]} - ${person.name}`); pdf.setProducer('INTLAS'); pdf.setCreator("INTLAS");
   const W = 595.28, H = 841.89, M = 64, tableW = W - 2 * M;
   const page = pdf.addPage([W, H]), ink = rgb(.08, .08, .1), line = rgb(.15, .15, .18), shade = rgb(.93, .94, .96);
   const centered = (text, y, size, f = font) => f.draw(page, text, { x: (W - f.width(text, size)) / 2, y, size, color: ink });
