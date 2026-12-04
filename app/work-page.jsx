@@ -6,7 +6,7 @@ import { activeRoles, allRoles, portalSession } from '../lib/session';
 export async function workPage({ active, title, description }, render) {
   const { role } = await portalSession({ readOnly: true });
   if (!activeRoles.includes(role)) redirect('/');
-  return <WorkspaceShell active={active} owner={role === 'owner'} title={title} description={description} back signout>
+  return <WorkspaceShell active={active} owner={role === 'owner'} manage={allRoles.includes(role)} title={title} description={description} back signout>
     {render({ role, manage: allRoles.includes(role) })}
   </WorkspaceShell>;
 }

@@ -73,3 +73,14 @@ test('cleanPatch/cleanCareer: 허용 항목·길이·형식 검증', () => {
   assert.ok(cleanCareer({ kind: '경력', title: ' ' }).error);
   assert.ok(cleanCareer({ kind: '경력', title: 'x', note: 'y'.repeat(501) }).error);
 });
+
+import { attempt, fitDimensions, MAX_SIDE } from '../../lib/image-resize.js';
+
+test('image-resize: 긴 변 제한과 단계별 축소', () => {
+  assert.deepEqual(fitDimensions(4000, 2000), { width: MAX_SIDE, height: MAX_SIDE / 2 });
+  assert.deepEqual(fitDimensions(300, 200), { width: 300, height: 200 });
+  assert.deepEqual(fitDimensions(1, 5000), { width: 1, height: MAX_SIDE });
+  assert.equal(attempt(0).scale, 1);
+  assert.ok(attempt(1).quality < attempt(0).quality);
+  assert.ok(attempt(5).scale < 1 && attempt(5).quality === attempt(0).quality);
+});
