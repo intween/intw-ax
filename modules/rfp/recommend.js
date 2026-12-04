@@ -52,10 +52,17 @@ export function matchPerformances(bid, performances, { now = new Date() } = {}) 
     const sim = diceSim(q, bigrams(normTitle(r.taskName)));
     let score = sim * 100; if (score < 1) continue;
     const sameField = !!decision.field && r.field === decision.field; if (sameField) score += FIELD_BONUS;
-    const sameOrg = orgs.length > 0 && orgs.includes(normalizeOrg(r.client ?? r.org)); if (sameOrg) score += ORG_BONUS;
+    const sameOrg = orgs.length > 0 && orgs.includes(normalizeOrg(r.client || r.issuer || r.org)); if (sameOrg) score += ORG_BONUS;
     const y = Number(r.year); if (y && year - y >= 0) score += RECENCY_BONUS * Math.max(0, (RECENCY_SPAN - (year - y)) / RECENCY_SPAN);
     if (score < MIN_SCORE) continue;
-    scored.push({ id: r.id ?? null, taskName: r.taskName, year: r.year ?? null, field: r.field ?? '', scorePct: Math.min(100, Math.round(score)), titleSim: Math.round(sim * 100), sameField, sameOrg, hits: titleOverlaps(bid.name, r.taskName) });
+    const hits = titleOverlaps(bid.name, r.taskName), recent = !!y && year - y >= 0 && year - y <= 3;
+    const reasons = [
+      hits.length ? `사업명과 겹치는 표현: ${hits.map(h => `‘${h}’`).join(', ')}` : sim >= 0.15 ? `제목 유사도 ${Math.round(sim * 100)}%` : '',
+      sameField ? `같은 분야(${decision.field})` : '',
+      sameOrg ? '같은 발주처(수요기관)' : '',
+      recent ? `최근 수행(${y}년)` : '',
+    ].filter(Boolean);
+    scored.push({ id: r.id ?? null, taskName: r.taskName, year: r.year ?? null, field: r.field ?? '', scorePct: Math.min(100, Math.round(score)), titleSim: Math.round(sim * 100), sameField, sameOrg, hits, reasons });
   }
   scored.sort((a, b) => b.scorePct - a.scorePct || (Number(b.year) || 0) - (Number(a.year) || 0));
   const seen = new Set(), out = [];
@@ -76,12 +83,22 @@ export function extractCareerRequirement(text) {
   }
   return null;
 }
+function personReasons(s, months, requirement, meets) {
+  const span = months === null ? '' : `${Math.floor(months / 12)}년${months % 12 ? ` ${months % 12}개월` : ''}`;
+  const kind = s.careerVerified === false ? '명부 재직기간' : '확인된 경력';
+  const out = [];
+  if (span) out.push(`${kind} ${span}${requirement ? (meets ? ` — 요구 ${requirement.years}년 이상 충족` : ` — 요구 ${requirement.years}년 이상에 못 미치거나 해당 분야 경력 확인 필요`) : ''}`);
+  else out.push('경력 기간을 확인하지 못해 순서가 뒤입니다(제출 전 확인 필요)');
+  if (s.position) out.push(`직위 ${s.position}`);
+  return out;
+}
 /** staff: [{id,name,department,position,career,employed}] — 재직자만, 경력 긴 순. 경력 미확인은 맨 뒤·충족 아님. */
 export function recommendPeople(briefText, staff) {
   const requirement = extractCareerRequirement(briefText), min = requirement ? requirement.years * 12 : 0;
   const people = (Array.isArray(staff) ? staff : []).filter(s => s?.employed !== false).map(s => {
     const months = careerMonths(s.career);
-    return { id: s.id ?? null, name: s.name, department: s.department, position: s.position, career: s.career, careerVerified: s.careerVerified, months, meets: s.careerVerified !== false && months !== null && months >= min };
+    const meets = s.careerVerified !== false && months !== null && months >= min;
+    return { id: s.id ?? null, name: s.name, department: s.department, position: s.position, career: s.career, careerVerified: s.careerVerified, months, meets, reasons: personReasons(s, months, requirement, meets) };
   }).sort((a, b) => (a.months === null) - (b.months === null) || (b.months ?? 0) - (a.months ?? 0));
   return { requirement, people };
 }

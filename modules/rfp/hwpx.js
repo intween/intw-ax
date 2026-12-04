@@ -11,15 +11,15 @@ import { inflateSync, strFromU8, strToU8, zipSync } from 'fflate';
 const HP = 'http://www.hancom.co.kr/hwpml/2011/paragraph';
 const SECTION_RE = /^Contents\/section\d+\.xml$/;
 export const HWPX_LIMITS = Object.freeze({ fileBytes: 10 * 1024 * 1024, expandedBytes: 40 * 1024 * 1024, entryBytes: 12 * 1024 * 1024, entries: 1024, tables: 500, cells: 30000, ratio: 200 });
-const STAFF_FIELDS = [['_index','연번'],['assignment','구분(전담·참여)'],['division','부문·분야'],['company','업체명'],['companyPosition','소속(직위)'],['name','성명'],['department','부서'],['position','직위'],['employmentType','고용형태'],['education','학력 (학교·전공·학위)'],['educationMajorDegree','전공(학위)'],['educationSchool','최종학교'],['educationMajor','전공'],['educationDegree','학위'],['educationGraduationYear','졸업연도'],['careerYears','검증된 경력'],['employmentTenure','입사 후 근속'],['joinDate','입사일'],['role','담당업무'],['mainWork','주요 수행실적']];
-const PERF_FIELDS = [['_index','연번'],['taskName','사업·과업명'],['client','발주처'],['amount','계약금액'],['period','수행기간'],['startDate','시작일'],['endDate','종료일'],['description','수행내용'],['year','수행연도'],['share','참여지분'],['field','분야'],['evidenceVerified','증빙 확인']];
+const STAFF_FIELDS = [['_index','연번'],['assignment','구분(전담·참여)'],['division','부문·분야'],['company','업체명'],['companyPosition','소속(직위)'],['name','성명'],['department','부서'],['position','직위'],['employmentType','고용형태'],['education','학력 (학교·전공·학위)'],['educationMajorDegree','전공(학위)'],['educationSchool','최종학교'],['educationMajor','전공'],['educationDegree','학위'],['educationGraduationYear','졸업연도'],['careerYears','검증된 경력'],['employmentTenure','입사 후 근속'],['joinDate','입사일'],['role','담당업무'],['mainWork','주요 수행실적'],['capability','주요업무 수행능력']];
+const PERF_FIELDS = [['_index','연번'],['taskName','사업·과업명'],['client','발주처'],['amount','계약금액'],['period','수행기간'],['startDate','시작일'],['endDate','종료일'],['description','수행내용'],['year','수행연도'],['share','참여지분'],['field','분야'],['evidenceVerified','증빙 확인'],['clientType','발주처 구분(공공기관)'],['remark','비고(빈칸 유지)']];
 export const HWPX_FIELDS = Object.freeze({ staff: STAFF_FIELDS.map(([value,label])=>({value,label})), performance: PERF_FIELDS.map(([value,label])=>({value,label})) });
 const ALIASES = {
   staff: {
-    _index:['연번','번호','순번','no'], assignment:['구분','전담여부','전담구분','참여구분'], division:['부문','분야','참여부문','담당부문','소속부문'], company:['업체명','회사명','소속기관','소속회사','소속사','업체','기관명','참여업체'], companyPosition:['소속직위','소속및직위','소속직급','소속직책'], name:['성명','이름','참여자명','인력명','참여인력'], department:['소속','부서','소속부서','근무처'], position:['직위','직급','직책'], employmentType:['고용형태','근무형태','상근여부'], education:['최종학력','학력','학력사항'], educationMajorDegree:['최종학력전공학위','전공학위','전공및학위','학위전공'], educationSchool:['출신학교','학교','최종학교'], educationMajor:['전공','학과','전공분야'], educationDegree:['학위'], educationGraduationYear:['졸업연도','졸업년도'], careerYears:['경력','경력기간','총경력','실무경력','경력년수','경력연수','근무경력','해당분야근무경력','경력사항','총근무경력','총경력기간'], employmentTenure:['근속기간','재직기간','근속연수'], joinDate:['입사일','입사년월일','입사일자'], role:['담당업무','역할','참여분야','담당분야','수행업무','업무','본사업참여임무','참여임무'], mainWork:['주요업무수행능력','주요업무경력','주요용역수행실적','주요수행실적','주요경력','참여실적','주요실적','주요참여실적','유사용역수행실적'],
+    _index:['연번','번호','순번','no'], assignment:['구분','전담여부','전담구분','참여구분'], division:['부문','분야','참여부문','담당부문','소속부문'], company:['업체명','회사명','소속기관','소속회사','소속사','업체','기관명','참여업체'], companyPosition:['소속직위','소속및직위','소속직급','소속직책'], name:['성명','이름','참여자명','인력명','참여인력'], department:['소속','부서','소속부서','근무처'], position:['직위','직급','직책'], employmentType:['고용형태','근무형태','상근여부'], education:['최종학력','학력','학력사항'], educationMajorDegree:['최종학력전공학위','전공학위','전공및학위','학위전공'], educationSchool:['출신학교','학교','최종학교'], educationMajor:['전공','학과','전공분야'], educationDegree:['학위'], educationGraduationYear:['졸업연도','졸업년도'], careerYears:['경력','경력기간','총경력','실무경력','경력년수','경력연수','근무경력','해당분야근무경력','경력사항','총근무경력','총경력기간'], employmentTenure:['근속기간','재직기간','근속연수'], joinDate:['입사일','입사년월일','입사일자'], role:['담당업무','역할','참여분야','담당분야','수행업무','업무','본사업참여임무','참여임무'], capability:['주요업무수행능력','업무수행능력','수행능력','주요업무능력','주요수행능력'], mainWork:['주요업무경력','주요용역수행실적','주요수행실적','주요경력','참여실적','주요실적','주요참여실적','유사용역수행실적'],
   },
   performance: {
-    _index:['연번','번호','순번','no'], taskName:['과업명','사업명','용역명','계약건명','실적명','사업내용','용역과업명'], client:['발주처','발주기관','수요기관','계약기관','발주자','주관기관'], amount:['계약금액','계약액','사업비','용역비','금액','수행금액'], period:['계약기간','수행기간','용역기간','사업기간','이행기간'], startDate:['착수일','시작일','계약일자','계약일'], endDate:['완료일','종료일','준공일'], description:['용역개요','사업개요','주요내용','과업개요','수행내용','비고'], year:['수행연도','사업연도','연도'], share:['지분율','참여지분','분담비율'], field:['분야','사업분야'], evidenceVerified:['증빙확인','증빙여부'],
+    _index:['연번','번호','순번','no'], taskName:['과업명','사업명','용역명','계약건명','실적명','사업내용','용역과업명'], client:['발주처','발주기관','수요기관','계약기관','발주자','주관기관'], amount:['계약금액','계약액','사업비','용역비','금액','수행금액'], period:['계약기간','수행기간','용역기간','사업기간','이행기간'], startDate:['착수일','시작일','계약일자','계약일'], endDate:['완료일','종료일','준공일'], description:['용역개요','사업개요','주요내용','과업개요','수행내용'], clientType:['구분','발주처구분','발주기관구분','계약구분','수요처구분','발주유형'], remark:['비고'], year:['수행연도','사업연도','연도'], share:['지분율','참여지분','분담비율'], field:['분야','사업분야'], evidenceVerified:['증빙확인','증빙여부'],
   },
 };
 const FORBIDDEN_LABEL = /생년월|생일|주민등록|주민번호|개인연락처|휴대폰|휴대전화|핸드폰|집주소|자택주소|개인주소|주소|전화번호|연락처|이메일|email|전자우편|계좌|급여|연봉|보수|비밀번호|비상연락|긴급연락|혈액형|성별|종교|병역|건강|장애정보/;
@@ -112,6 +112,7 @@ function matchField(text,kind){
   const label=normalizeLabel(text);if(!label)return null;
   if(aliasMaps[kind][label])return aliasMaps[kind][label];
   if(label.length>24||/^(?:타기관|타사업|기타)/.test(label))return null;
+  if(kind==='performance'&&/^구분/.test(label)&&/민간|공공/.test(label))return 'clientType';
   return prefixAliases[kind].find(([alias])=>label.startsWith(alias)&&label.length-alias.length<=8)?.[1]
     ||(label.length<=16?prefixAliases[kind].find(([alias])=>alias.length>=4&&label.includes(alias))?.[1]:null)
     ||(kind==='staff'&&label.length<=24&&/^(?:참여|담당)?(?:분야|부문)별/.test(label)?'division':null)||null;
@@ -287,17 +288,31 @@ function dataRows(grid,mapping){
   const from=Math.max(...header.map(c=>addrOf(c).row+spanOf(c).rowSpan));
   return grid.map((_,r)=>r).filter(r=>{const first=grid[r][0];if(!first||addrOf(first).row<from)return false;const key=grid[r].find(c=>addrOf(c).col===keyCol);return !!key&&isBlankCell(textOf(key))&&spanOf(key).rowSpan===1;});
 }
-/** 물리 행 r 뒤에 같은 모양의 빈 행 n개를 붙인다(인원이 행보다 많을 때). 위아래로 걸친 병합이 있으면 하지 않는다. */
+/**
+ * 물리 행 r 뒤에 같은 모양의 행 n개를 붙인다(인원이 행보다 많을 때).
+ * 위아래로 걸친 병합 칸(예: 세로로 합친 '구분' 칸)은 복제하지 않고 새 행까지 늘려 덮는다.
+ * clearCols: 복제한 행에서 글을 비울 열 주소(colAddr). 비우지 않으면 글이 그대로 복제된다.
+ */
 function cloneRows(table,grid,r,n,clearCols){
   const tr=children(table,'tr')[r],cells=cellList(grid);if(!tr||!cells||!grid[r]?.length)return 0;
   const a=addrOf(grid[r][0]).row;
-  if(cells.some(o=>o.rowSpan>1&&o.addr.row<=a&&a<o.addr.row+o.rowSpan))return 0;
+  const spanning=cells.filter(o=>o.addr.row<=a&&a<=o.addr.row+o.rowSpan-1&&(o.addr.row<a||o.rowSpan>1));
+  const bumped=new Set(spanning.map(o=>o.cell));
   for(const o of cells)if(o.addr.row>a)children(o.cell,'cellAddr')[0].setAttribute('rowAddr',String(o.addr.row+n));
-  const height=Math.max(0,...grid[r].map(c=>Number(children(c,'cellSz')[0]?.getAttribute('height')||0)));
+  const height=Math.max(0,...grid[r].filter(c=>!bumped.has(c)).map(c=>Number(children(c,'cellSz')[0]?.getAttribute('height')||0)));
+  for(const o of spanning){
+    children(o.cell,'cellSpan')[0].setAttribute('rowSpan',String(o.rowSpan+n));
+    const sz=children(o.cell,'cellSz')[0];if(sz&&height)sz.setAttribute('height',String(Number(sz.getAttribute('height')||0)+height*n));
+  }
   let after=tr;
   for(let i=1;i<=n;i++){
     const copy=tr.cloneNode(true);
-    for(const tc of children(copy,'tc')){const ad=children(tc,'cellAddr')[0];ad.setAttribute('rowAddr',String(a+i));dropLineLayout(tc);if(clearCols.has(Number(ad.getAttribute('colAddr'))))for(const t of descendants(tc,'t',true))t.textContent='';}
+    children(copy,'tc').forEach((tc,k)=>{
+      if(bumped.has(grid[r][k])){copy.removeChild(tc);return;}
+      const ad=children(tc,'cellAddr')[0];
+      ad.setAttribute('rowAddr',String(a+i));dropLineLayout(tc);
+      if(clearCols?.has(Number(ad.getAttribute('colAddr'))))for(const t of descendants(tc,'t',true))t.textContent='';
+    });
     after.parentNode.insertBefore(copy,after.nextSibling);after=copy;
   }
   const count=Number(table.getAttribute('rowCnt'));if(count)table.setAttribute('rowCnt',String(count+n));
@@ -357,9 +372,32 @@ function setCellLines(cell,lines){
   ps.forEach((p,i)=>{if(i<lines.length)setParaText(p,lines[i]);else p.parentNode.removeChild(p);});
   return true;
 }
-function safeValue(record,field,kind,index){
+/** 금액 문자열 → 원(숫자). '총액 중 인트윈 몫'은 '중' 뒤, '금액 (비율%)'은 괄호 앞. 억·만 같은 한글 단위가 섞였거나 숫자가 없으면 null. */
+export function amountToWon(raw){
+  if(typeof raw==='number')return Number.isFinite(raw)&&raw>=0?raw:null;
+  let t=String(raw??'');if(!t.trim()||/[억만천]/.test(t.replace(/원$/,'')))return null;
+  const mid=t.indexOf('중');if(mid>=0)t=t.slice(mid+1);
+  const d=t.replace(/\([^)]*\)/g,'').replace(/[^0-9]/g,'');
+  return /^\d{1,15}$/.test(d)?Number(d):null;
+}
+/** 서식 머리글·단위 문구에서 금액 단위('원'·'천원'·'백만원'·'억원'). 없으면 '원'. */
+export function amountUnitOf(text){
+  const t=String(text??'').replace(/\s/g,'');
+  return /백만원/.test(t)?'백만원':/천원/.test(t)?'천원':/억원/.test(t)?'억원':'원';
+}
+/** 계약금액을 천 단위 쉼표로. unit이 '천원'이면 1000으로 나눠 서식 단위에 맞춘다. 읽을 수 없으면 null. */
+export function formatAmount(raw,unit='원'){
+  const won=amountToWon(raw);if(won===null)return null;
+  const div={원:1,천원:1e3,백만원:1e6,억원:1e8}[unit]||1;
+  return (won/div).toLocaleString('en-US',{maximumFractionDigits:2});
+}
+function safeValue(record,field,kind,index,opts={}){
   if(!fieldsByKind[kind]?.has(field))fail('허용되지 않은 필드 매핑입니다.');
   if(field==='_index')return String(index+1);
+  if(field==='clientType')return '공공기관';
+  if(field==='remark')return '';
+  if(field==='amount'){const text=formatAmount(record.amount,opts.unit||'원');if(text!==null)return text;}
+  if(field==='client'){const text=[record.client,record.issuer,record.org].map(v=>typeof v==='string'?v.trim():'').find(Boolean);if(text)return text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').slice(0,1000);}
   if(field==='careerYears'){
     const years=record.careerYears;
     if(record.careerVerified!==true || typeof record.careerSource!=='string' || !record.careerSource.trim() || years==='' || years==null || !Number.isFinite(Number(years)) || Number(years)<0 || Number(years)>80){
@@ -440,7 +478,7 @@ function verifyWrittenCells(bytes,writes,recordsByKind,fileName) {
   for(const kind of ['staff','performance']){
     recordsByKind[kind].forEach((record,index)=>{
       const id=recordKey(record,index),written=fieldsWritten[kind].get(id)||new Set();
-      const relevant=HWPX_FIELDS[kind].map(item=>item.value).filter(field=>field!=='_index'&&(field=== (kind==='staff'?'name':'taskName')||field==='careerYears'||record[field]!==undefined&&record[field]!==null&&record[field]!==''));
+      const relevant=HWPX_FIELDS[kind].map(item=>item.value).filter(field=>field!=='_index'&&field!=='capability'&&(field=== (kind==='staff'?'name':'taskName')||field==='careerYears'||record[field]!==undefined&&record[field]!==null&&record[field]!==''));
       // A combined education cell explicitly covers school, major and degree including unknown markers.
       if(written.has('education')){written.add('educationSchool');written.add('educationMajor');written.add('educationDegree');}
       if(written.has('educationSchool')&&(!record.educationMajor||written.has('educationMajor'))&&(!record.educationDegree||written.has('educationDegree')))written.add('education');
@@ -517,11 +555,106 @@ function fillOrg(grid,team,staff,write){
   }
   return done;
 }
+
+// ───── 조직도 칸 늘리기 ─────
+const widthOf=cell=>Number(children(cell,'cellSz')[0]?.getAttribute('width')||0);
+/** 부문 상자 하나(라벨+딸린 칸)의 열 범위 [c0,c1). */
+function groupRange(slots){
+  let c0=Infinity,c1=0;
+  for(const slot of slots)for(const item of [slot,slot.label]){if(!item)continue;c0=Math.min(c0,item.addr.col);c1=Math.max(c1,item.addr.col+item.colSpan);}
+  return Number.isFinite(c0)&&c1>c0?[c0,c1]:null;
+}
+/** 부문 라벨에서 이름만 '○○'로 바꾼 글(복제한 새 부문 상자용). 이름이 없으면 그대로. */
+function genericUnitLabel(text){
+  if(GENERIC_UNIT.test(normalizeLabel(text)))return String(text);
+  const name=unitNameFromLabel(text);
+  return name&&String(text).includes(name)?String(text).replace(name,'○○'):String(text);
+}
+/**
+ * 부문 상자(라벨+칸 묶음)를 오른쪽에 하나 복제한다. 묶음 위를 가로지르는 칸(PM 상자 등)은 넓히고,
+ * 묶음 오른쪽 칸은 밀며, 표 전체 너비는 그대로 두도록 칸 너비를 비례해 줄인다. 성공하면 true.
+ */
+function cloneUnitColumns(table,grid,slots){
+  const cells=cellList(grid),range=groupRange(slots);if(!cells||!range)return false;
+  const [c0,c1]=range,w=c1-c0,label=slots[0].label?.cell;
+  const rows=children(table,'tr');
+  const trOf=cell=>rows.find(tr=>children(tr,'tc').includes(cell));
+  const inside=cells.filter(o=>o.addr.col>=c0&&o.addr.col+o.colSpan<=c1);
+  const across=cells.filter(o=>o.addr.col<c1&&o.addr.col+o.colSpan>c0&&(o.addr.col<c0||o.addr.col+o.colSpan>c1));
+  // 한 줄 안에서 묶음을 둘로 가르는 구성(걸친 칸이 안쪽 칸과 같은 줄에 있음)은 다루지 않는다.
+  if(across.some(a=>inside.some(i=>trOf(i.cell)===trOf(a.cell)&&i.addr.row===a.addr.row)))return false;
+  const labelRow=label&&trOf(label);
+  const groupWidth=labelRow?children(labelRow,'tc').filter(tc=>inside.some(i=>i.cell===tc)).reduce((sum,tc)=>sum+widthOf(tc),0):0;
+  const total=Number(children(table,'sz')[0]?.getAttribute('width')||0);
+  for(const o of cells)if(o.addr.col>=c1&&!across.includes(o))children(o.cell,'cellAddr')[0].setAttribute('colAddr',String(o.addr.col+w));
+  for(const o of across){
+    children(o.cell,'cellSpan')[0].setAttribute('colSpan',String(o.colSpan+w));
+    const sz=children(o.cell,'cellSz')[0];if(sz&&groupWidth)sz.setAttribute('width',String(widthOf(o.cell)+groupWidth));
+  }
+  const byRow=new Map();
+  for(const o of inside){const tr=trOf(o.cell);if(!tr)continue;if(!byRow.has(tr))byRow.set(tr,[]);byRow.get(tr).push(o);}
+  for(const [tr,list] of byRow){
+    let after=children(tr,'tc').filter(tc=>list.some(o=>o.cell===tc)).pop();
+    for(const o of list){
+      const copy=o.cell.cloneNode(true);
+      children(copy,'cellAddr')[0].setAttribute('colAddr',String(o.addr.col+w));
+      dropLineLayout(copy);
+      if(o.cell===label)setCellText(copy,genericUnitLabel(o.text));
+      after.parentNode.insertBefore(copy,after.nextSibling);after=copy;
+    }
+  }
+  const count=Number(table.getAttribute('colCnt'));if(count)table.setAttribute('colCnt',String(count+w));
+  // 표 너비는 그대로, 칸 너비를 비례해 줄인다.
+  if(total&&groupWidth){
+    const factor=total/(total+groupWidth);
+    for(const tc of descendants(table,'tc',true)){const sz=children(tc,'cellSz')[0];if(sz)sz.setAttribute('width',String(Math.max(1,Math.round(widthOf(tc)*factor))));}
+  }
+  return true;
+}
+/**
+ * 작성안의 부문·인원이 서식 조직도 칸보다 많으면 칸을 늘린다.
+ * 부문이 모자라면 마지막 부문 상자를 오른쪽에 복제하고, 한 부문의 인원 칸이 모자라면 그 부문의 마지막 자리표시 줄을 아래로 복제한다.
+ * 반환: {columns, rows}(늘린 부문 수·줄 수)와 새 격자.
+ */
+function expandOrg(table,grid,team,staff){
+  const byId=new Map(staff.map((item,i)=>[recordKey(item,i),item]));
+  const units=(team.divisions||[]).map(unit=>({...unit,others:(unit.memberIds||[]).filter(id=>id!==unit.leadId).map(id=>byId.get(id)).filter(Boolean)})).filter(unit=>byId.has(unit.leadId));
+  const groupsOf=slots=>{const map=new Map();for(const slot of slots)if(slot.type==='unit'){if(!map.has(slot.key))map.set(slot.key,[]);map.get(slot.key).push(slot);}return [...map.values()];};
+  const out={columns:0,rows:0,grid};
+  if(!units.length)return out;
+  for(let guard=0;guard<10;guard++){
+    const groups=groupsOf(orgSlots(out.grid));
+    if(!groups.length||groups.length>=units.length)break;
+    const right=groups.reduce((best,g)=>(groupRange(g)?.[1]??0)>(groupRange(best)?.[1]??0)?g:best);
+    if(!cloneUnitColumns(table,out.grid,right))break;
+    out.grid=gridFor(table);out.columns++;
+  }
+  for(let guard=0;guard<24;guard++){
+    const groups=groupsOf(orgSlots(out.grid));let grew=false;
+    for(let k=0;k<Math.min(groups.length,units.length)&&!grew;k++){
+      const gs=groups[k],parts=gs.filter(slot=>slot.parts&&!slot.sub&&!slot.list);
+      if(!parts.length||gs.some(slot=>slot.list||slot.lines||slot.count))continue;
+      const deficit=1+units[k].others.length-parts.length;if(deficit<=0)continue;
+      const last=parts.reduce((a,b)=>b.addr.row>a.addr.row?b:a),r=out.grid.findIndex(row=>row.includes(last.cell));
+      const keep=new Set(parts.filter(slot=>slot.addr.row===last.addr.row).map(slot=>slot.addr.col));
+      const clear=new Set(cellList(out.grid).filter(o=>o.addr.row===last.addr.row&&!keep.has(o.addr.col)).map(o=>o.addr.col));
+      const added=cloneRows(table,out.grid,r,Math.min(deficit,12),clear);
+      if(added){out.rows+=added;out.grid=gridFor(table);grew=true;}
+    }
+    if(!grew)break;
+  }
+  return out;
+}
 /** 맡을 사람이 없어 남은 자리표시('직위, 성명'·'(총 00명)')는 지운다. 지운 칸 수. */
 function clearLeftoverSlots(grid,write){
   let n=0;for(const slot of orgSlots(grid))if(slot.parts||slot.count){if(write(slot,[''],null,'orgClear'))n++;}
   return n;
 }
+/** 표 어딘가에 '(단위: 천원)'처럼 적힌 금액 단위. 없으면 '원'. */
+const tableUnit=grid=>{const m=/단위\s*[:：]?\s*(백만원|천원|억원|원)/.exec(grid.flat().map(textOf).join(' '));return m?m[1]:'원';};
+const columnUnit=(headerText,fallback)=>{const u=amountUnitOf(headerText);return u!=='원'?u:/[(（\[]\s*원\s*[)）\]]/.test(headerText)?'원':fallback;};
+/** '구분' 열에 민간·공공기관 선택지가 적힌 표만 발주처 구분을 채운다. */
+const hasClientChoices=grid=>{const t=grid.flat().map(textOf).join(' ');return /민간/.test(t)&&/공공/.test(t);};
 export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],performance=[],team=null}={}){
   if(!Array.isArray(staff)||!Array.isArray(performance)||staff.some(item=>!item||typeof item!=='object'||Array.isArray(item))||performance.some(item=>!item||typeof item!=='object'||Array.isArray(item))||staff.length>500||performance.length>500)fail('선택 목록은 종류별 500건 이하여야 합니다.');
   for(const records of [staff,performance]){const ids=records.map(recordKey);if(new Set(ids).size!==ids.length)fail('선택 데이터 ID가 중복되었습니다.');}
@@ -565,6 +698,8 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       const orgTable=(mapping.kind==='unknown'||mapping.mode==='pairs')&&orgSlots(grid).some(slot=>slot.label&&(mapping.kind==='unknown'||slot.type==='unit'||!slot.blank));
       if(orgTable){
         if(staff.length&&team){
+          const grown=expandOrg(table,grid,team,staff);
+          if(grown.columns||grown.rows){grid=grown.grid;sectionChanged=true;report.orgAdded={columns:(report.orgAdded?.columns||0)+grown.columns,rows:(report.orgAdded?.rows||0)+grown.rows};}
           report.org=(report.org||0)+fillOrg(grid,team,staff,orgWrite);
           const cleared=clearLeftoverSlots(grid,orgWrite);
           report.orgCleared=(report.orgCleared||0)+cleared;
@@ -578,7 +713,8 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       if(leak){report.unfilled.push({tableId:id,reason:'원본 표에 개인정보로 보이는 값이 있어 채우지 않음'});report.warnings.push('개인정보로 보이는 값(주민번호·전화·이메일 등)이 남아 있는 표는 건너뛰었습니다. 해당 값을 지운 서식을 쓰면 채울 수 있습니다.');return;}
       const records=mapping.kind==='staff'?staff:performance;
       if(!records.length){report.unfilled.push({tableId:id,reason:'선택한 데이터 없음'});return;}
-      const write=(cell,field,item,recordIndex,row,column)=>{const value=safeValue(item,field,mapping.kind,recordIndex);if(setCellText(cell,value)){writes.push({sectionName,tableIndex:index,row,column,field,value,kind:mapping.kind,recordId:recordKey(item,recordIndex)});report.filledCells++;sectionChanged=true;return true;}report.unfilled.push({tableId:id,reason:'텍스트를 넣을 문단이 없는 셀'});return false;};
+      const unit0=tableUnit(grid),choices=hasClientChoices(grid);
+      const write=(cell,field,item,recordIndex,row,column,headerCell)=>{const value=safeValue(item,field,mapping.kind,recordIndex,{unit:field==='amount'?columnUnit(textOf(headerCell||grid[mapping.headerRow]?.[column]||cell),unit0):undefined});if(setCellText(cell,value)){writes.push({sectionName,tableIndex:index,row,column,field,value,kind:mapping.kind,recordId:recordKey(item,recordIndex)});report.filledCells++;sectionChanged=true;return true;}report.unfilled.push({tableId:id,reason:'텍스트를 넣을 문단이 없는 셀'});return false;};
       if(mapping.mode==='pairs'){
         let wrote=false;const used=new Set(),logical=cellList(grid);
         const context=pair=>{const cell=grid[pair.row][pair.column];if(logical){const a=addrOf(cell);return logical.filter(o=>o.addr.col<a.col&&o.addr.row<=a.row&&a.row<o.addr.row+o.rowSpan).map(o=>o.text).join(' ');}return grid[pair.row].slice(0,pair.column).map(textOf).join(' ');};
@@ -589,19 +725,19 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
           const i=key?records.findIndex((item,j)=>recordKey(item,j)===key):-1;return i>=0?i:0;
         };
         for(const pair of mapping.pairs||[]){
-          if(pair.field==='division'||isForbiddenHwpxLabel(textOf(grid[pair.row][pair.column]))||forbidden.has(pair.targetColumn))continue;
+          if(pair.field==='division'||pair.field==='remark'||(pair.field==='clientType'&&!choices)||isForbiddenHwpxLabel(textOf(grid[pair.row][pair.column]))||forbidden.has(pair.targetColumn))continue;
           const i=whoFor(pair),once=`${i}:${pair.field}`;if(used.has(once))continue;
           const cell=grid[pair.targetRow][pair.targetColumn];if(!fillable(textOf(cell))){report.unfilled.push({tableId:id,reason:'기입된 라벨값 보존'});continue;}
-          if(write(cell,pair.field,records[i],i,pair.targetRow,pair.targetColumn)){used.add(once);wrote=true;}
+          if(write(cell,pair.field,records[i],i,pair.targetRow,pair.targetColumn,grid[pair.row][pair.column])){used.add(once);wrote=true;}
         }
         if(wrote){report.filledRows++;report[mapping.kind]++;}
         if(records.length>1)report.overflow.push({tableId:id,kind:mapping.kind,filled:wrote?1:0,total:records.length});
         return;
       }
-      const columns=Object.entries(mapping.columns||{}).filter(([col])=>!forbidden.has(Number(col)));
+      const columns=Object.entries(mapping.columns||{}).filter(([col,field])=>!forbidden.has(Number(col))&&field!=='remark'&&(field!=='clientType'||choices));
       if(!columns.length){report.unfilled.push({tableId:id,reason:'채울 열 매핑 없음'});return;}
       if(mapping.kind==='staff'&&EXTERNAL.test(grid.slice(0,mapping.headerRow+1).flat().map(textOf).join(' '))){report.unfilled.push({tableId:id,reason:'외부 인력 표는 채우지 않음'});return;}
-      const cols=columns.map(([column,field])=>({field,col:addrOf(grid[mapping.headerRow][Number(column)]||{})?.col})).filter(item=>Number.isFinite(item.col));
+      const cols=columns.map(([column,field])=>({field,col:addrOf(grid[mapping.headerRow][Number(column)]||{})?.col,header:textOf(grid[mapping.headerRow][Number(column)])})).filter(item=>Number.isFinite(item.col));
       if(cellList(grid)&&cols.length){
         // 셀 주소로 열을 맞춘다(병합 머리글·두 줄 머리글). 인원이 빈 행보다 많으면 마지막 빈 행을 복제해 늘린다.
         const mapped=new Set(cols.map(item=>item.col));
@@ -609,6 +745,8 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
         const need=records.length-rows.length;
         if(need>0&&rows.length){const added=cloneRows(table,grid,rows[rows.length-1],Math.min(need,30),mapped);if(added){grid=gridFor(table);rows=dataRows(grid,mapping);report.addedRows=(report.addedRows||0)+added;sectionChanged=true;}}
         const cells=cellList(grid),rowAddr=r=>addrOf(grid[r][0]).row,at=(r,col)=>grid[r].find(c=>addrOf(c).col===col)||null;
+        const firstData=rows.length?rowAddr(rows[0]):addrOf(grid[mapping.headerRow][0]).row+1;
+        const headerText=(col,own)=>[own,...cells.filter(o=>o.addr.row<firstData&&o.addr.col<=col&&col<o.addr.col+o.colSpan).map(o=>o.text)].join(' ');
         const rank={ceo:4,lead:3,unit:2,member:1};
         const labelOf=r=>{const a=rowAddr(r);let best=null;for(const o of cells){if(!(o.addr.row<=a&&a<o.addr.row+o.rowSpan))continue;if(o.addr.row===a&&mapped.has(o.addr.col)&&isBlankCell(o.text))continue;const role=mapping.kind==='staff'?rowRole(o.text):null;if(role&&(!best||rank[role]>rank[best.role]))best={o,role};}return best;};
         const keyOf=item=>recordKey(item,records.indexOf(item)),find=key=>records.find(item=>keyOf(item)===key)||null;
@@ -623,7 +761,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
         const pick=role=>role==='ceo'?(ceoRec&&!placed.has(ceoRec)?ceoRec:null):role==='lead'?(leadRec&&!placed.has(leadRec)?leadRec:next()):role==='unit'?(divLeads.find(item=>!placed.has(item)&&!reserved.has(item))||inDivision()||next()):next();
         const fillRow=(r,item,label)=>{
           const recordIndex=records.indexOf(item);let wrote=false;
-          for(const {col,field} of cols){const cell=at(r,col);if(!cell||!fillable(textOf(cell))||spanOf(cell).rowSpan>1)continue;if(setCellText(cell,safeValue(item,field,mapping.kind,recordIndex))){record(cell,field,mapping.kind,keyOf(item));wrote=true;}}
+          for(const {col,field,header} of cols){const cell=at(r,col);if(!cell||!fillable(textOf(cell))||spanOf(cell).rowSpan>1)continue;if(setCellText(cell,safeValue(item,field,mapping.kind,recordIndex,{unit:field==='amount'?columnUnit(headerText(col,header),unit0):undefined}))){record(cell,field,mapping.kind,keyOf(item));wrote=true;}}
           if(!wrote)return;
           if(label?.role==='unit'&&label.o.addr.row===rowAddr(r)&&GENERIC_UNIT.test(normalizeLabel(textOf(label.o.cell)))){const name=divisionOf(item)?.name||item.division;if(name&&setCellText(label.o.cell,divisionOf(item)?renameUnitLabel(label.o.text,name):name))record(label.o.cell,'orgUnit','staff','org');}
           placed.add(item);report[mapping.kind]++;report.filledRows++;
@@ -682,6 +820,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
     if(sectionChanged){archive.files.set(sectionName,strToU8(new XMLSerializer().serializeToString(doc)));changed=true;}
   }
   if(headerChanged)archive.files.set(headerName,strToU8(new XMLSerializer().serializeToString(headerDoc)));
+  if(report.orgAdded)report.warnings.push(`조직도 칸이 모자라 ${[report.orgAdded.columns&&`부문 ${report.orgAdded.columns}개`,report.orgAdded.rows&&`인원 줄 ${report.orgAdded.rows}개`].filter(Boolean).join('·')}를 늘렸습니다. 한컴에서 모양을 확인하세요.`);
   if(report.orgCleared)report.warnings.push(`조직도 칸 ${report.orgCleared}개는 맡을 인원이 없어 비워 두었습니다. 인원을 더 고르면 채워집니다.`);
   delete report.orgCleared;
   if(!changed&&report.unfilled.some(item=>item.reason.includes('개인정보')))fail('개인정보로 보이는 값(주민번호·전화·이메일 등)이 남아 있는 표만 있어 채우지 않았습니다. 해당 값을 지운 서식을 올려 주세요.');

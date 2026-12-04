@@ -14,7 +14,7 @@ const specs = {
     table: 'p2_performance', key: 'record_key',
     columns: 'record_key,title,client,issuer,year,amount,category,started_on,ended_on,contract_on,contract_period,note',
     map: (row) => ({
-      id: row.record_key, taskName: row.title, client: row.client, issuer: row.issuer, year: row.year,
+      id: row.record_key, taskName: row.title, client: row.client || row.issuer, issuer: row.issuer, year: row.year,
       period: row.contract_period, amount: row.amount, field: row.category, summary: row.note,
       startDate: row.started_on ?? row.contract_on, endDate: row.ended_on,
     }),
@@ -67,12 +67,14 @@ export async function rfpRecords(db, action, input) {
     if (!data.hired_on) throw new UserError('명부에 입사일을 입력한 뒤 발급하세요.');
     return { person: data };
   }
-  if (!['candidates', 'fill', 'recommend', 'org'].includes(action)) return {};
+  if (!['candidates', 'fill', 'team-plan', 'recommend', 'org', 'evaluate'].includes(action)) return {};
+  const picked = action === 'fill' || action === 'team-plan';
+  if (action === 'evaluate') return { staff: [], performance: [], pool: await readRecords(db, 'performance', null) };
   const [staff, performance, pool] = await Promise.all([
-    readRecords(db, 'staff', action === 'fill' ? requestedIds(input, 'staffIds') : null),
-    action === 'org' ? [] : readRecords(db, 'performance', action === 'fill' ? requestedIds(input, 'performanceIds') : null),
+    readRecords(db, 'staff', picked ? requestedIds(input, 'staffIds') : null),
+    action === 'org' ? [] : readRecords(db, 'performance', picked ? requestedIds(input, 'performanceIds') : null),
     // 채우기: 사람별 '주요 수행실적'을 고를 때 회사 실적 전체에서 제안요청서와 비슷한 것을 찾는다.
-    action === 'fill' ? readRecords(db, 'performance', null) : [],
+    picked ? readRecords(db, 'performance', null) : [],
   ]);
   return { staff, performance, pool };
 }

@@ -4,7 +4,7 @@
  * Claude에는 이름·이메일·생년월일 같은 개인 값을 보내지 않는다. 사람은 S1, S2… 번호와 직위·부서·근무형태·재직기간·학위·전공만 보낸다.
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { fitDivisions, shortWorks, tenureText } from './team-plan.js';
+import { capabilityFor, fitDivisions, shortWorks, tenureText } from './team-plan.js';
 
 export const AI_MODEL = 'claude-opus-5-5';
 export const aiPlanEnabled = (env = process.env) => Boolean(env.ANTHROPIC_API_KEY);
@@ -15,7 +15,8 @@ const SYSTEM = `당신은 한국 공공기관 입찰 제안서의 '과업수행 
 - 수행 부문 2~4개: 제안요청서의 과업 구성(예: 행사 운영, 홍보, 콘텐츠 제작, 정산)에 맞춘 짧은 이름(8자 이내, '부문' 붙이지 않음)과 부문장, 소속 인원.
 - 사람마다 담당업무: 좁은 서식 칸에 들어갈 짧은 말(8자 이내, 예: '총괄(PM)', '프로그램 운영', '온라인 홍보').
 - 구분: 상근이면 '전담', 비상근이면 '참여'가 기본입니다. 제안요청서가 전담 인원 수를 요구하면 그에 맞춥니다.
-- 주요 수행실적: 그 사람의 입사 후 연도인 실적 중 담당업무와 가까운 것 최대 2개(P 번호).
+- 주요 수행실적(main_work): 그 사람의 입사 후 연도인 실적 중 담당업무와 가까운 것 최대 2개(P 번호).
+- 주요업무 수행능력(capability): 그 사람이 '이 사업'에서 맡는 담당업무에 맞춘 역량 설명 한 줄(70자 이내, 쉼표로 이은 업무 표현). 예: 총괄 PM → '사업 총괄·일정/품질 관리, 행사 운영 총괄, 콘텐츠 기획'. 사업명·실적명·기관명을 쓰지 않고, 제안요청서의 과업 성격에 맞는 일을 적습니다.
 주어진 사람·실적 번호 밖의 인물이나 실적, 경력·자격을 지어내지 않습니다. 근거가 부족하면 notes에 확인할 점을 짧게 적습니다.`;
 
 const SCHEMA = {
@@ -25,14 +26,23 @@ const SCHEMA = {
     pm: { type: 'string' },
     divisions: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'lead', 'members'],
       properties: { name: { type: 'string' }, lead: { type: 'string' }, members: { type: 'array', items: { type: 'string' } } } } },
-    people: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['ref', 'role', 'assignment', 'main_work'],
-      properties: { ref: { type: 'string' }, role: { type: 'string' }, assignment: { type: 'string', enum: ['전담', '참여'] }, main_work: { type: 'array', items: { type: 'string' } } } } },
+    people: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['ref', 'role', 'assignment', 'main_work', 'capability'],
+      properties: { ref: { type: 'string' }, role: { type: 'string' }, capability: { type: 'string' }, assignment: { type: 'string', enum: ['전담', '참여'] }, main_work: { type: 'array', items: { type: 'string' } } } } },
     notes: { type: 'array', items: { type: 'string' } },
   },
 };
 
+/** Claude가 쓴 수행능력 글을 다듬는다. 실적 제목이 그대로 들어 있거나 비었으면 null(규칙 문구로 대신한다). */
+export function cleanCapability(raw, performance = []) {
+  const text = String(raw || '').replace(/[\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (text.length < 6) return null;
+  const compact = text.replace(/\s/g, '');
+  const titles = performance.map(p => String(p.taskName || '').replace(/^\s*(?:20|19)\d{2}\s*(?:년도|년)?\s*/, '').replace(/\s/g, '')).filter(t => t.length >= 6);
+  return titles.some(t => compact.includes(t)) ? null : text;
+}
+
 /** 규칙 작성안(base)을 Claude 작성안으로 바꾼다. 응답을 검증하지 못하면 예외를 던진다. */
-export async function aiTeamPlan({ rfpText, staff, performance, base, unitSlots = 0, unitNames = [] }, { client, env = process.env, now = new Date() } = {}) {
+export async function aiTeamPlan({ rfpText, staff, performance, base, unitSlots = 0, unitNames = [], topic = '' }, { client, env = process.env, now = new Date() } = {}) {
   if (!client && !aiPlanEnabled(env)) throw Object.assign(new Error('AI 작성 도우미가 꺼져 있습니다.'), { code: 'AI_DISABLED' });
   const anthropic = client || new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: 90_000, maxRetries: 1 });
   const people = staff.map((p, i) => ({ ref: `S${i + 1}`, position: p.position || '', department: p.department || '', work_type: p.workType || '',
@@ -59,7 +69,7 @@ export async function aiTeamPlan({ rfpText, staff, performance, base, unitSlots 
   for (const p of out.people || []) {
     const id = idOf(p.ref); if (!id) continue;
     const picked = (p.main_work || []).map(workOf).filter(Boolean).slice(0, 2).map(w => w.taskName);
-    members[id] = { role: String(p.role || '').slice(0, 20) || base.members[id]?.role, assignment: p.assignment === '참여' ? '참여' : '전담', mainWork: shortWorks(picked) || base.members[id]?.mainWork };
+    members[id] = { role: String(p.role || '').slice(0, 20) || base.members[id]?.role, assignment: p.assignment === '참여' ? '참여' : '전담', mainWork: shortWorks(picked) || base.members[id]?.mainWork, capability: cleanCapability(p.capability, performance) || (p.role ? capabilityFor(p.role, topic || base.topic) : base.members[id]?.capability) };
   }
   const fixedNames = new Set(unitNames.filter(Boolean));
   const divisionName = raw => { const n = String(raw || '').trim().slice(0, 20); return fixedNames.has(n) || /(부문|분야|팀|파트)$/.test(n) ? n : `${n} 부문`; };

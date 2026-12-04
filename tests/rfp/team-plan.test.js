@@ -105,7 +105,7 @@ test("Claude plan: sends no names, maps S/P refs back, rejects refusals", async 
   const base = ruleTeamPlan(staff, perf);
   const plan = await aiTeamPlan({ rfpText: "합성 제안요청서 본문", staff, performance: perf, base, unitSlots: 2 }, { client: reply({
     pm: "S1", notes: ["확인"], divisions: [{ name: "행사 운영 부문", lead: "S2", members: ["S2", "S4"] }, { name: "홍보", lead: "S3", members: ["S3", "S99"] }],
-    people: [{ ref: "S2", role: "프로그램 운영", assignment: "전담", main_work: ["P1", "P7"] }, { ref: "S9", role: "x", assignment: "참여", main_work: [] }],
+    people: [{ ref: "S2", role: "프로그램 운영", assignment: "전담", main_work: ["P1", "P7"], capability: "프로그램 기획·운영, 참가자 관리, 현장 진행 총괄" }, { ref: "S9", role: "x", assignment: "참여", main_work: [] }],
   }), now: NOW });
   const sent = JSON.stringify(request);
   for (const p of staff) assert.ok(!sent.includes(p.name), "이름은 보내지 않는다");
@@ -115,7 +115,7 @@ test("Claude plan: sends no names, maps S/P refs back, rejects refusals", async 
   assert.equal(plan.source, "ai");
   assert.equal(plan.leadId, "s1");
   assert.deepEqual(plan.divisions.map(d => [d.name, d.leadId, d.memberIds]), [["행사 운영 부문", "s2", ["s2", "s4"]], ["홍보 부문", "s3", ["s3"]]]);
-  assert.deepEqual(plan.members.s2, { role: "프로그램 운영", assignment: "전담", mainWork: "합성 축제 운영" });
+  assert.deepEqual(plan.members.s2, { role: "프로그램 운영", assignment: "전담", mainWork: "합성 축제 운영", capability: "프로그램 기획·운영, 참가자 관리, 현장 진행 총괄" });
   assert.equal(plan.members.s3.role, base.members.s3.role, "AI가 빠뜨린 사람은 규칙 값 유지");
   const refuse = { beta: { messages: { create: async () => ({ stop_reason: "refusal", content: [] }) } } };
   await assert.rejects(aiTeamPlan({ rfpText: "x", staff, performance: perf, base }, { client: refuse }), /처리하지/);
