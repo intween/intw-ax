@@ -6,6 +6,7 @@ import { hwpxToPdf } from '../../modules/rfp/browser-pdf';
 import { suggestedSelection } from '../../modules/rfp/form-suggestions';
 import { useDisplay } from '../../lib/use-display';
 import { restoreBinaries, SERVER_LIMIT, serverCopy } from '../../modules/rfp/skeleton';
+import { excludeReason } from '../../modules/rfp/recommend';
 import { EvalPanel } from './Evaluation';
 import { OrgEditor } from './OrgEditor';
 import { PlanTab, SampleBar } from './PlanTab';
@@ -81,23 +82,76 @@ function Help({ label, children }) {
   </details>;
 }
 
-function CandidateList({ label, rows, values, setValues, describe, reasons }) {
-  const [query, setQuery] = useState('');
+/** 선택 목록. board=true면 '후보 | 선택됨' 두 칸에서 끌어 옮기고(선택됨 안에서 순서 바꿈 = 채우는 순서), 아니면 체크 목록.
+ *  버튼(추가 →/← 빼기/위·아래)으로도 모두 할 수 있다. 전체 선택·선택 해제는 검색으로 걸러진 항목에만 적용한다. */
+function CandidateList({ label, rows, values, setValues, describe, reasons, excluded, board = false, max = 50 }) {
+  const [query, setQuery] = useState(''), [drag, setDrag] = useState(null);
   const normalized = query.trim().toLowerCase();
   const visible = rows.filter(row => describe(row).toLowerCase().includes(normalized));
-  const selected = new Set(values);
+  const selected = new Set(values), byId = new Map(rows.map(row => [row.id, row]));
+  const chosen = values.map(id => byId.get(id)).filter(Boolean);
+  const pool = visible.filter(row => !selected.has(row.id));
+  const room = Math.max(0, max - values.length);
+  const add = (id, at) => {
+    if (selected.has(id) || values.length >= max) return;
+    const next = [...values]; next.splice(at ?? next.length, 0, id); setValues(next);
+  };
+  const remove = id => setValues(values.filter(x => x !== id));
+  const move = (id, to) => { const rest = values.filter(x => x !== id); rest.splice(Math.max(0, Math.min(rest.length, to)), 0, id); setValues(rest); };
+  const selectAll = () => setValues([...values, ...pool.filter(row => !excluded?.[row.id]).slice(0, room).map(row => row.id)]);
+  const clearVisible = () => { const hide = new Set(visible.map(row => row.id)); setValues(values.filter(id => !hide.has(id))); };
+  const allowed = pool.filter(row => !excluded?.[row.id]).length;
+  const drop = (to, at) => event => {
+    event.preventDefault();
+    const id = drag?.id || event.dataTransfer.getData('text/plain'); setDrag(null);
+    if (!id) return;
+    if (to === 'chosen') (selected.has(id) ? move(id, at ?? values.length) : add(id, at));
+    else remove(id);
+  };
+  const over = event => event.preventDefault();
+  const Item = ({ row, mode, index }) => {
+    const note = excluded?.[row.id];
+    return <li className={`rfp-pick${note ? ' rfp-excluded' : ''}${drag?.id === row.id ? ' dragging' : ''}`} draggable
+      onDragStart={event => { setDrag({ id: row.id }); event.dataTransfer.setData('text/plain', String(row.id)); event.dataTransfer.effectAllowed = 'move'; }}
+      onDragEnd={() => setDrag(null)} onDragOver={mode === 'chosen' ? over : undefined} onDrop={mode === 'chosen' ? event => { event.stopPropagation(); drop('chosen', index)(event); } : undefined}>
+      <span className="rfp-pick-text">{mode === 'chosen' && <b>{index + 1}. </b>}{describe(row)}{note && <em className="rfp-pick-note"> {note}</em>}
+        {mode === 'chosen' && reasons?.[row.id] && <small className="muted rfp-why">이유: {reasons[row.id].join(' · ')}</small>}</span>
+      <span className="rfp-pick-btns">
+        {mode === 'chosen' ? <>
+          <button type="button" aria-label={`${describe(row)} 위로`} disabled={index === 0} onClick={() => move(row.id, index - 1)}>▲</button>
+          <button type="button" aria-label={`${describe(row)} 아래로`} disabled={index === chosen.length - 1} onClick={() => move(row.id, index + 1)}>▼</button>
+          <button type="button" aria-label={`${describe(row)} 빼기`} onClick={() => remove(row.id)}>← 빼기</button></>
+          : <button type="button" aria-label={`${describe(row)} 추가`} disabled={values.length >= max} onClick={() => add(row.id)}>추가 →</button>}
+      </span>
+    </li>;
+  };
+  const toolbar = <div className="rfp-pick-bar">
+    <input type="search" className="rfp-search" placeholder={`${label} 검색`} aria-label={`${label} 검색`} value={query} onChange={e => setQuery(e.target.value)} />
+    <div className="rfp-row rfp-tight">
+      <button type="button" onClick={selectAll} disabled={!allowed || !room}>전체 선택{normalized ? ' (검색 결과)' : ''}</button>
+      <button type="button" onClick={clearVisible} disabled={!visible.some(row => selected.has(row.id))}>선택 해제{normalized ? ' (검색 결과)' : ''}</button>
+    </div>
+  </div>;
+  const count = <legend>{label} · {values.length} / {rows.length}개 선택{normalized ? ` · 검색 결과 ${visible.length}개` : ''}</legend>;
+  if (board) return <fieldset className="rfp-candidates rfp-board-box">
+    {count}{toolbar}
+    <div className="rfp-board2">
+      <div onDragOver={over} onDrop={drop('pool')}><h4>후보 <small className="muted">{pool.length}</small></h4>
+        <ul className="rfp-picks">{pool.map(row => <Item key={row.id} row={row} mode="pool" />)}
+          {!pool.length && <li className="muted">{normalized ? '검색 결과가 없습니다.' : rows.length ? '모두 선택했습니다.' : '현재 권한으로 선택할 수 있는 자료가 없습니다.'}</li>}</ul></div>
+      <div onDragOver={over} onDrop={drop('chosen')}><h4>선택됨 <small className="muted">채우는 순서</small></h4>
+        <ul className="rfp-picks">{chosen.map((row, index) => <Item key={row.id} row={row} mode="chosen" index={index} />)}
+          {!chosen.length && <li className="muted">왼쪽에서 끌어 오거나 ‘추가 →’를 누르세요.</li>}</ul></div>
+    </div>
+  </fieldset>;
   const ordered = [...visible.filter(row => selected.has(row.id)), ...visible.filter(row => !selected.has(row.id))];
   return <fieldset className="rfp-candidates">
-    <legend>{label} · {values.length}개 선택</legend>
-    <div className="rfp-row">
-      <input type="search" placeholder={`${label} 검색`} aria-label={`${label} 검색`} value={query} onChange={e => setQuery(e.target.value)} />
-      {values.length > 0 && <button onClick={() => setValues([])}>선택 해제</button>}
-    </div>
+    {count}{toolbar}
     {!ordered.length && <p className="muted">{normalized ? '검색 결과가 없습니다.' : '현재 권한으로 선택할 수 있는 자료가 없습니다.'}</p>}
-    {ordered.map(row => <div key={row.id}><label>
-      <input type="checkbox" checked={selected.has(row.id)} disabled={values.length >= 50 && !selected.has(row.id)} onChange={event => {
+    {ordered.map(row => <div key={row.id} className={excluded?.[row.id] ? 'rfp-excluded' : ''}><label>
+      <input type="checkbox" checked={selected.has(row.id)} disabled={values.length >= max && !selected.has(row.id)} onChange={event => {
         setValues(event.target.checked ? [...values, row.id] : values.filter(id => id !== row.id));
-      }} /> {describe(row)}
+      }} /> {describe(row)}{excluded?.[row.id] && <em className="rfp-pick-note"> {excluded[row.id]}</em>}
     </label>{selected.has(row.id) && reasons?.[row.id] && <small className="muted rfp-why">이유: {reasons[row.id].join(' · ')}</small>}</div>)}
   </fieldset>;
 }
@@ -240,6 +294,9 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
 
   const eligible = Boolean(template && analysis && staff.length + perf.length);
   const whyMap = { staff: Object.fromEntries((why?.staff || []).map(x => [x.id, x.reasons])), performance: Object.fromEntries((why?.performance || []).map(x => [x.id, x.reasons])) };
+  // 완료되지 않은 실적(종료일이 오늘 이후·'진행중'·이번 제안요청서 사업)은 추천에서 빠지고, 목록에는 회색으로 남아 직접 추가할 수 있다.
+  const ownNames = [title.trim(), String(template?.name || '').replace(/\.(hwpx?|pdf)$/i, '').replace(/제안\s*요청서/g, '').trim()].filter(Boolean);
+  const excludedMap = Object.fromEntries((candidates.data?.performance || []).map(row => [row.id, excludeReason(row, { ownNames })]).filter(([, reason]) => reason));
   const makePlan = () => planTask.run(async progress => {
     const form = prepareForm(await serverCopy(template), { staffIds: JSON.stringify(staff), performanceIds: JSON.stringify(perf) });
     const out = await call('team-plan', form, progress, { eta: analysis?.aiPlan ? 40 : 8 });
@@ -290,8 +347,8 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
         {candidates.pending && <Progress state={{ phase: '인력·실적 조회 중', pct: null }} />}
         {candidates.error && <p className="rfp-err" role="alert">{candidates.error}</p>}
         {candidates.data && <div className="rfp-grid">
-          <CandidateList label="재직 인력" rows={candidates.data.staff} values={staff} setValues={value => { setStaff(value); setOrgPlan(null); apply.setResult(null); }} reasons={whyMap.staff} describe={row => [row.name, row.department].filter(Boolean).join(' · ')} />
-          <CandidateList label="실적" rows={candidates.data.performance} values={perf} setValues={value => { setPerf(value); apply.setResult(null); }} reasons={whyMap.performance} describe={row => [row.taskName || '제목 미기재', row.year].filter(Boolean).join(' · ')} />
+          <CandidateList label="재직 인력" rows={candidates.data.staff} values={staff} setValues={value => { setStaff(value); setOrgPlan(null); apply.setResult(null); }} reasons={whyMap.staff} board describe={row => [row.name, row.department].filter(Boolean).join(' · ')} />
+          <CandidateList label="실적" rows={candidates.data.performance} values={perf} setValues={value => { setPerf(value); apply.setResult(null); }} reasons={whyMap.performance} board excluded={excludedMap} describe={row => [row.taskName || '제목 미기재', row.year].filter(Boolean).join(' · ')} />
         </div>}
       </section>
       <section className="rfp-step">

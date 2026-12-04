@@ -222,7 +222,7 @@ test("6: Claude에는 S/P 번호만 보내고, 수행능력에 실적 제목이 
 // ───── 8: 추천 이유 ─────
 test("8: 추천 자료마다 왜 골랐는지 이유가 붙는다", () => {
   const rec = recommendForRfp({
-    name: "합성 청년 창업 박람회 운영 제안요청서.hwpx", body: "경력 5년 이상 인력", performances: pool,
+    name: "2027년 합성 청년 창업 박람회 운영 제안요청서.hwpx", body: "경력 5년 이상 인력", performances: pool,
     staff: [{ id: "s1", name: "합성가", career: "8년", careerVerified: true }, { id: "s2", name: "합성나", career: "", careerVerified: false }], now: NOW,
   });
   assert.ok(rec.matches.length >= 1);
@@ -238,7 +238,7 @@ test("8: 추천 자료마다 왜 골랐는지 이유가 붙는다", () => {
 // ───── 서비스 액션 ─────
 test("evaluate·team-plan 액션: 평가요소로 채점하고, 채우기 전에 작성안만 만든다", async () => {
   const { criteria } = parseEvaluation(RFP);
-  const out = await actions.evaluate({ name: "합성 청년 창업 박람회 운영 제안요청서.hwpx", body: RFP, criteria }, { pool });
+  const out = await actions.evaluate({ name: "2027년 합성 청년 창업 박람회 운영 제안요청서.hwpx", body: RFP, criteria }, { pool });
   assert.ok(out.selectedIds.includes("a"));
   assert.ok(out.result.total > 0 && out.result.max === 25);
   assert.ok(out.candidates.every(c => c.id && c.taskName));

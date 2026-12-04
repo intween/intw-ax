@@ -6,7 +6,7 @@
  *   unit, cumulative, windowYears, clientType: 'public'|'private'|null, requireSimilar, raw }
  * 후보 실적(candidate): { id, taskName, year, client, amount(원|null), similar, sim(0~100), field, isPublic(true|false|null) }
  */
-import { matchPerformances, normalizeOrg } from './recommend.js';
+import { excludeReason, matchPerformances, normalizeOrg } from './recommend.js';
 
 const WON = { 억원: 1e8, 억: 1e8, 천만원: 1e7, 백만원: 1e6, 만원: 1e4, 원: 1 };
 const COUNT_UNITS = new Set(['건', '개', '회']);
@@ -121,8 +121,8 @@ export function looksPublic(name) {
 }
 
 /** 내 실적 전체를 평가용 후보로 바꾼다. topic은 사업명·본문 머리말. */
-export function buildCandidates(performances, topic, { now = new Date(), amountOf = r => r.amount } = {}) {
-  const { matches, field } = matchPerformances({ name: topic }, performances, { now });
+export function buildCandidates(performances, topic, { now = new Date(), amountOf = r => r.amount, ownNames = [] } = {}) {
+  const { matches, field } = matchPerformances({ name: topic }, performances, { now, ownNames });
   const byId = new Map(matches.map(m => [m.id, m]));
   return {
     field: field.field,
@@ -133,7 +133,7 @@ export function buildCandidates(performances, topic, { now = new Date(), amountO
       return {
         id: r.id, taskName: r.taskName, year: r.year ? Number(r.year) || null : null, client, amount,
         sim, score: m ? m.scorePct : 0, similar: !!m && (m.scorePct >= 20 || m.sameField), field: r.field || '',
-        isPublic: looksPublic(client), reasons: m?.reasons || [],
+        isPublic: looksPublic(client), reasons: m?.reasons || [], excluded: excludeReason(r, { now, ownNames }) || undefined,
       };
     }),
   };
@@ -148,6 +148,7 @@ function parseWon(raw) {
 
 export const eligibleFor = (c, cand, now = new Date()) => eligible(c, cand, now);
 const eligible = (c, cand, now) => {
+  if (cand.excluded) return false;
   if (c.requireSimilar && !cand.similar) return false;
   if (c.windowYears && (!cand.year || now.getFullYear() - cand.year > c.windowYears)) return false;
   if (c.clientType === 'public' && cand.isPublic !== true) return false;

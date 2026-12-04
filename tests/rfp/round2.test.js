@@ -163,3 +163,34 @@ test("도우미: 예시 글 판별·만 나이·사업명·사업기간·확인�
   await enrichStaff(db({ p2_people_private: [{ employee_id: "s1", phone: "010-2", birth_date: "1990-01-01" }] }), c, NOW);
   assert.equal(c[0].phone, "010-2");
 });
+
+// ───── ROUND 3: 완료되지 않은 실적 제외 ─────
+import { excludeReason, matchPerformances, recommendForRfp, sameProject } from "../../modules/rfp/recommend.js";
+import { buildCandidates, selectBest, parseEvaluation } from "../../modules/rfp/evaluation.js";
+
+test("ROUND 3: 종료일이 오늘 이후·'진행중'·이번 사업 자체는 추천·평가에서 빠지고 이유가 붙는다", () => {
+  const own = "2026년 합성 과학영재양성 활동 지원 및 성과 확산 대행 용역";
+  const records = [
+    { id: "cur", taskName: "2026년 합성 과학영재양성 활동 지원 및 성과 확산", year: "2026", endDate: "2027-01-31" },
+    { id: "same", taskName: "2026 합성 과학영재양성 활동 지원 및 성과 확산 대행", year: "2026" },
+    { id: "ing", taskName: "합성 과학영재 행사 (진행중)", year: "2025" },
+    { id: "past", taskName: "2025년 합성 과학영재양성 활동 지원 및 성과 확산 대행 용역", year: "2025", endDate: "2025-12-31" },
+    { id: "old", taskName: "합성 과학영재 페스티벌 운영", year: "2024", period: "2024.03.01 ~ 2024.11.30" },
+  ];
+  assert.match(excludeReason(records[0], { now: NOW, ownNames: [own] }), /진행 중/);
+  assert.match(excludeReason(records[1], { now: NOW, ownNames: [own] }), /현재 사업/);
+  assert.match(excludeReason(records[2], { now: NOW }), /진행 중/);
+  assert.equal(excludeReason(records[3], { now: NOW, ownNames: [own] }), null, "전년도 같은 사업은 과거 실적");
+  assert.equal(excludeReason(records[4], { now: NOW, ownNames: [own] }), null);
+  assert.ok(sameProject("행사", "행사", 2026) === true && sameProject("행사 운영", "행사") === false, "짧은 이름은 정확히 같을 때만");
+  const rec = recommendForRfp({ name: `${own} 제안요청서.hwpx`, body: "", performances: records, staff: [], now: NOW });
+  const ids = rec.matches.map(m => m.id);
+  assert.ok(!ids.includes("cur") && !ids.includes("same") && !ids.includes("ing"), ids.join());
+  assert.ok(ids.includes("past"));
+  assert.deepEqual(rec.excluded.map(x => x.id).sort(), ["cur", "ing", "same"]);
+  const { criteria } = parseEvaluation("유사사업 수행실적 건수\n1건 이상 5점");
+  const { candidates } = buildCandidates(records, own, { now: NOW, ownNames: [own] });
+  assert.ok(candidates.find(c => c.id === "cur").excluded);
+  assert.ok(!selectBest(criteria, candidates, { now: NOW }).some(id => ["cur", "same", "ing"].includes(id)));
+  assert.equal(matchPerformances({ name: own }, records, { now: NOW, ownNames: [own] }).matches.some(m => m.id === "cur"), false);
+});

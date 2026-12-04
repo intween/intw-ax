@@ -1,4 +1,5 @@
 'use client';
+import { useState } from 'react';
 import { capabilityFor } from '../../modules/rfp/team-plan';
 
 /**
@@ -37,8 +38,21 @@ export function OrgEditor({ plan, people, onChange, disabled }) {
   const removeDivision = index => set({ divisions: divisions.filter((_, i) => i !== index) });
   const patchDivision = (index, patch) => set({ divisions: divisions.map((d, i) => (i === index ? { ...d, ...patch } : d)) });
   const empty = divisions.filter(d => !d.leadId).length;
+  const [over, setOver] = useState('');
+  const zone = (key, onDropId) => ({
+    onDragOver: e => { e.preventDefault(); setOver(key); }, onDragLeave: () => setOver(''),
+    onDrop: e => { e.preventDefault(); setOver(''); const id = e.dataTransfer.getData('text/plain'); if (id && plan.members[id]) onDropId(id); },
+  });
+  const chip = id => <span key={id} className="rfp-chip2" draggable onDragStart={e => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; }}>{name(id)}</span>;
+  const loose = ids.filter(id => id !== plan.leadId && divisionOf(id) < 0);
 
   return <div className="rfp-org">
+    <p className="muted">사람을 끌어서 PM 칸이나 부문 상자에 놓을 수 있습니다. 아래 선택 상자로도 같은 설정을 할 수 있습니다.</p>
+    <div className="rfp-board" aria-label="조직도 끌어 놓기">
+      <div className={`rfp-slot${over === 'pm' ? ' over' : ''}`} {...zone('pm', setPm)}><h5>사업책임자(PM)</h5>{plan.leadId ? chip(plan.leadId) : <small className="muted">여기에 놓기</small>}</div>
+      {divisions.map((d, i) => <div key={i} className={`rfp-slot${over === `d${i}` ? ' over' : ''}`} {...zone(`d${i}`, id => moveTo(id, i))}><h5>{d.name || `부문 ${i + 1}`}</h5>{(d.memberIds || []).map(chip)}{!(d.memberIds || []).length && <small className="muted">여기에 놓기</small>}</div>)}
+      <div className={`rfp-slot${over === 'none' ? ' over' : ''}`} {...zone('none', id => moveTo(id, -1))}><h5>부문 없음</h5>{loose.map(chip)}</div>
+    </div>
     <div className="rfp-row">
       <label>사업책임자(PM) <select disabled={disabled} value={plan.leadId || ''} onChange={e => setPm(e.target.value)}>
         <option value="">선택</option>{ids.map(id => <option key={id} value={id}>{name(id)}</option>)}

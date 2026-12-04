@@ -37,7 +37,7 @@ export function createHandler(authenticate, records, checkOrigin) {
       const visible = await records(db, action, input);
       if (action === 'candidates') return reply({
         staff: visible.staff.map(({ id, name, department }) => ({ id, name, department })),
-        performance: visible.performance.map(({ id, taskName, year }) => ({ id, taskName, year })),
+        performance: visible.performance.map(({ id, taskName, year, endDate, period }) => ({ id, taskName, year, endDate, period })),
       });
       const result = await actions[action](input, visible);
       await logActivity(db, rfpActivity(action, input, result));
