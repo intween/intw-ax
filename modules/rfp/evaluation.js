@@ -145,6 +145,7 @@ function parseWon(raw) {
   return /^\d{1,15}$/.test(d) ? Number(d) : null;
 }
 
+export const eligibleFor = (c, cand, now = new Date()) => eligible(c, cand, now);
 const eligible = (c, cand, now) => {
   if (c.requireSimilar && !cand.similar) return false;
   if (c.windowYears && (!cand.year || now.getFullYear() - cand.year > c.windowYears)) return false;
