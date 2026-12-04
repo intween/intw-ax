@@ -401,6 +401,9 @@ function dateParts(value){const m=/(\d{4})\s*[.\-/년]\s*(\d{1,2})(?:\s*[.\-/월
 export function periodText(record,format='day'){
   let a=dateParts(record.startDate),b=dateParts(record.endDate);
   if(!a||!b){const both=[...String(record.period??'').matchAll(/\d{4}\s*[.\-/년]\s*\d{1,2}(?:\s*[.\-/월]\s*\d{1,2})?/g)].map(m=>dateParts(m[0]));if(both.length>=2){a=a||both[0];b=b||both.at(-1);}}
+  if(a&&!b&&!String(record.period??'').trim())b=null;
+  if((a&&!b)||(!a&&b)){const one=a||b;return format==='month'?`${one[0]}.${one[1]}`:one[2]?`${one[0]}.${one[1]}.${one[2]}.`:`${one[0]}.${one[1]}.`;}
+  if(!a||!b){const only=[...String(record.period??'').matchAll(/\d{4}\s*[.\-/년]\s*\d{1,2}(?:\s*[.\-/월]\s*\d{1,2})?/g)];if(only.length===1){const x=dateParts(only[0][0]);return format==='month'?`${x[0]}.${x[1]}`:x[2]?`${x[0]}.${x[1]}.${x[2]}.`:`${x[0]}.${x[1]}.`;}}
   if(!a||!b)return typeof record.period==='string'?record.period.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').trim().slice(0,200):'';
   const day=x=>x[2]?`${x[0]}.${x[1]}.${x[2]}.`:`${x[0]}.${x[1]}.`,month=x=>`${x[0]}.${x[1]}`;
   return format==='month'?`${month(a)}~${month(b)}`:`${day(a)}~\n${day(b)}`;
@@ -427,7 +430,7 @@ function safeValue(record,field,kind,index,opts={}){
   if(field==='education'){
     const clean=value=>typeof value==='string'?value.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').trim():'';
     const school=clean(record.educationSchool||record.eduSchool),major=clean(record.educationMajor||record.eduMajor),degree=clean(record.educationDegree||record.eduDegree);
-    const text=school?[school,major,degree&&`(${degree})`].filter(Boolean).join(' '):'';
+    const text=school?[school,major,degree&&`(${degree})`].filter(Boolean).join('\n'):'';
     if(text.length>1000)fail('학력 통합 필드 값은 1,000자 이하만 지원합니다.');
     return text;
   }
@@ -704,6 +707,39 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
     }catch{out=id;}
     blackOf.set(id,out);return out;
   };
+  // 좁은 칸의 짧은 값은 한 줄에 들어가게 글자모양 복사본을 쓴다: 장평 80%·자간 -10%, 그래도 넘으면 8pt·7pt. 단어 가운데서 줄이 바뀌지 않게 한다.
+  const variants=new Map();
+  const variantChar=(id,ratio,spacing,height)=>{
+    const key=`${id}|${ratio}|${spacing}|${height}`;if(variants.has(key))return variants.get(key);let out=id;
+    try{
+      headerDoc??=parseXml(archive.files.get(headerName));
+      const all=descendants(headerDoc,'charPr'),pr=all.find(n=>n.getAttribute('id')===id);
+      if(pr){
+        const copy=pr.cloneNode(true),next=String(Math.max(...all.map(n=>Number(n.getAttribute('id'))||0))+1);
+        copy.setAttribute('id',next);copy.setAttribute('height',String(height));charHeights.set(next,height);
+        for(const [tag,value] of [['ratio',ratio],['spacing',spacing]])for(const node of children(copy,tag))for(const a of Array.from(node.attributes))node.setAttribute(a.name,String(value));
+        pr.parentNode.appendChild(copy);pr.parentNode.setAttribute('itemCnt',String(children(pr.parentNode,'charPr').length));headerChanged=true;out=next;
+      }
+    }catch{out=id;}
+    variants.set(key,out);return out;
+  };
+  const glyphWidth=ch=>/[.,:;'!|]/.test(ch)?0.3:/[()\-~]/.test(ch)?0.4:ch===' '?0.35:ch.charCodeAt(0)<256?0.58:1;
+  const fitCell=cell=>{
+    if(!headerName)return;
+    const sz=children(cell,'cellSz')[0],margin=children(cell,'cellMargin')[0];
+    const inner=Number(sz?.getAttribute('width')||0)-Number(margin?.getAttribute('left')||141)-Number(margin?.getAttribute('right')||141);
+    if(inner<=0)return;
+    for(const p of paragraphsOf(cell)){
+      const text=paraText(p);if(!text||text.length>14)continue;
+      const runs=descendants(p,'run',true);const id0=runs[0]?.getAttribute('charPrIDRef');if(id0==null)continue;
+      const h=charHeightOf(id0)||1000,chars=[...text];
+      const width=(ratio,spacing,height)=>chars.reduce((sum,ch)=>sum+glyphWidth(ch)*height*ratio/100+height*spacing/100,0);
+      const steps=[[100,0,h],[80,-10,h],[80,-10,Math.round(h*0.9)],[80,-10,800],[75,-10,700]];
+      const pick=steps.find(([r,s,hh])=>hh<=h&&width(r,s,hh)<=inner*0.96)||steps.at(-1);
+      if(pick===steps[0]||(pick[2]>h))continue;
+      for(const run of runs){const id=run.getAttribute('charPrIDRef');if(id!=null)run.setAttribute('charPrIDRef',variantChar(id,pick[0],pick[1],pick[2]));}
+    }
+  };
   const darken=cell=>{if(!headerName)return;for(const run of descendants(cell,'run',true)){const id=run.getAttribute('charPrIDRef');if(id!=null)run.setAttribute('charPrIDRef',blackChar(id));}};
   // 값에 '\n'이 있으면 줄을 나눠 쓴다(예: 날짜 범위를 두 줄로).
   const setValue=(cell,value)=>String(value).includes('\n')?setCellLines(cell,String(value).split('\n')):setCellText(cell,value);
@@ -720,7 +756,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
   const placedStaff=[];
   for(const sectionName of archive.sections){
     const doc=parseXml(archive.files.get(sectionName));let sectionChanged=false;
-    const emitWrite=(cell,field,recordId,kind='staff')=>{darken(cell);writes.push({cell,sectionName,field,value:textOf(cell),kind,recordId});report.filledCells++;sectionChanged=true;};
+    const emitWrite=(cell,field,recordId,kind='staff')=>{darken(cell);fitCell(cell);writes.push({cell,sectionName,field,value:textOf(cell),kind,recordId});report.filledCells++;sectionChanged=true;};
     const ordered=()=>[...placedStaff,...staff.filter(item=>!placedStaff.includes(item))];
     topTables(doc).forEach((table,index)=>{
       const id=`${sectionName}#${index}`,details=analysis.tables.find(item=>item.id===id);
@@ -759,7 +795,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       const records=mapping.kind==='staff'?staff:performance;
       if(!records.length){report.unfilled.push({tableId:id,reason:'선택한 데이터 없음'});return;}
       const unit0=tableUnit(grid),choices=hasClientChoices(grid);
-      const write=(cell,field,item,recordIndex,row,column,headerCell)=>{const value=safeValue(item,field,mapping.kind,recordIndex,{unit:field==='amount'?columnUnit(textOf(headerCell||grid[mapping.headerRow]?.[column]||cell),unit0):undefined});if(setValue(cell,value)){darken(cell);if(!value)missing(item,recordIndex,field);writes.push({cell,sectionName,field,value:textOf(cell),kind:mapping.kind,recordId:recordKey(item,recordIndex)});report.filledCells++;sectionChanged=true;return true;}report.unfilled.push({tableId:id,reason:'텍스트를 넣을 문단이 없는 셀'});return false;};
+      const write=(cell,field,item,recordIndex,row,column,headerCell)=>{const value=safeValue(item,field,mapping.kind,recordIndex,{unit:field==='amount'?columnUnit(textOf(headerCell||grid[mapping.headerRow]?.[column]||cell),unit0):undefined});if(setValue(cell,value)){darken(cell);fitCell(cell);if(!value)missing(item,recordIndex,field);writes.push({cell,sectionName,field,value:textOf(cell),kind:mapping.kind,recordId:recordKey(item,recordIndex)});report.filledCells++;sectionChanged=true;return true;}report.unfilled.push({tableId:id,reason:'텍스트를 넣을 문단이 없는 셀'});return false;};
       if(mapping.mode==='pairs'){
         let wrote=false;const used=new Set(),logical=cellList(grid);
         const context=pair=>{const cell=grid[pair.row][pair.column];if(logical){const a=addrOf(cell);return logical.filter(o=>o.addr.col<a.col&&o.addr.row<=a.row&&a.row<o.addr.row+o.rowSpan).map(o=>o.text).join(' ');}return grid[pair.row].slice(0,pair.column).map(textOf).join(' ');};
@@ -821,7 +857,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
         const exampleRows=new Set(rows.filter(r=>{const c=at(r,keyCol);return !!c&&isExampleText(textOf(c));}));
         const fillRow=(r,item,label)=>{
           const recordIndex=records.indexOf(item);let wrote=false;
-          for(const {col,field,header} of cols){const cell=at(r,col);if(!cell||!(fillable(textOf(cell))||exampleRows.has(r))||spanOf(cell).rowSpan>1)continue;const value=safeValue(item,field,mapping.kind,recordIndex,{unit:field==='amount'?columnUnit(headerText(col,header),unit0):undefined,periodFormat:'day'});if(setValue(cell,value)){darken(cell);if(!value)missing(item,recordIndex,field);record(cell,field,mapping.kind,keyOf(item));wrote=true;}}
+          for(const {col,field,header} of cols){const cell=at(r,col);if(!cell||!(fillable(textOf(cell))||exampleRows.has(r))||spanOf(cell).rowSpan>1)continue;const value=safeValue(item,field,mapping.kind,recordIndex,{unit:field==='amount'?columnUnit(headerText(col,header),unit0):undefined,periodFormat:'day'});if(setValue(cell,value)){darken(cell);fitCell(cell);if(!value)missing(item,recordIndex,field);record(cell,field,mapping.kind,keyOf(item));wrote=true;}}
           if(!wrote)return;
           if(label?.role==='unit'&&label.o.addr.row===rowAddr(r)&&GENERIC_UNIT.test(normalizeLabel(textOf(label.o.cell)))){const name=divisionOf(item)?.name||item.division;if(name&&setCellText(label.o.cell,divisionOf(item)?renameUnitLabel(label.o.text,name):name))record(label.o.cell,'orgUnit','staff','org');}
           if(exampleRows.has(r))for(const c of grid[r])darken(c);

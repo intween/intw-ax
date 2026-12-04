@@ -29,22 +29,22 @@ export function shortWorks(list) {
 /** 제안요청서 분야별로 PM이 총괄하는 일(짧은 말). */
 const FOCUS = { '행사 기획·운영': '행사 운영', '스타트업 지원': '창업지원 운영', '교육': '교육 운영', '홍보/마케팅': '홍보 운영', 'IT 플랫폼 운영': '플랫폼 운영', '지역 브랜딩/상권활성화': '지역사업 운영' };
 /**
- * 이번 사업의 담당업무(role)에 맞춘 '주요업무 수행능력' 짧은 말(표 칸에 2~3줄로 들어가게 14자 안팎). 실적·사업 이름은 쓰지 않는다.
+ * 이번 사업의 담당업무(role)에 맞춘 '주요업무 수행능력' 짧은 말(표 칸에 2~3줄로 들어가게 12자 이내). 실적·사업 이름은 쓰지 않는다.
  * topic: 제안요청서 제목·머리말(분야 판정용). 규칙 기반이며 Claude 작성안이 있으면 그 글이 덮어쓴다.
  */
 export function capabilityFor(role, topic = '') {
   const r = String(role || '').replace(/\s/g, '');
   const focus = FOCUS[decideField(topic).field] || '사업 운영';
-  if (/총괄|PM|책임/i.test(r)) return `${focus} 총괄·일정 관리`;
-  if (/자문/.test(r)) return '사업 자문·품질 점검';
-  if (/디자인|그래픽|브랜드/.test(r)) return '홍보물 디자인·제작 관리';
-  if (/영상|콘텐츠|촬영|미디어/.test(r)) return '영상·콘텐츠 기획·제작';
-  if (/홍보|마케팅|SNS|PR/i.test(r)) return '온라인 홍보·SNS 운영';
-  if (/행정|정산|회계|재무|경영/.test(r)) return '예산 집행·정산 관리';
-  if (/시스템|개발|IT|플랫폼|데이터/i.test(r)) return '시스템 운영·데이터 관리';
-  if (/기획|운영|프로그램|사업/.test(r)) return `${focus} 기획·현장 진행`;
-  const name = String(role || '사업 수행').trim().slice(0, 8);
-  return `${name} 업무 수행·협업`;
+  if (/총괄|PM|책임/i.test(r)) return `${focus} 총괄`;
+  if (/자문/.test(r)) return '사업 자문·점검';
+  if (/디자인|그래픽|브랜드/.test(r)) return '홍보물 디자인';
+  if (/영상|콘텐츠|촬영|미디어/.test(r)) return '영상·콘텐츠 제작';
+  if (/홍보|마케팅|SNS|PR/i.test(r)) return '온라인 홍보 운영';
+  if (/행정|정산|회계|재무|경영/.test(r)) return '예산 집행·정산';
+  if (/시스템|개발|IT|플랫폼|데이터/i.test(r)) return '시스템 운영·관리';
+  if (/기획|운영|프로그램|사업/.test(r)) return `${focus} 기획·진행`;
+  const name = String(role || '사업 수행').trim().slice(0, 6);
+  return `${name} 업무 수행`;
 }
 
 /** 입사일부터 기준일까지 당사 재직기간 'N년 M개월'. */

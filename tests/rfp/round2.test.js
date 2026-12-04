@@ -11,7 +11,7 @@ import { archive } from "./fixtures.js";
 
 const NOW = new Date("2026-12-04T00:00:00Z");
 const esc = s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;");
-const HEADER = '<?xml version="1.0"?><hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head"><hh:refList><hh:charProperties itemCnt="3"><hh:charPr id="17" height="1000" textColor="#000000"/><hh:charPr id="18" height="1000" textColor="#0000FF"/><hh:charPr id="19" height="1300" textColor="#0000FF"/></hh:charProperties><hh:paraProperties><hh:paraPr id="23"/></hh:paraProperties><hh:styles><hh:style id="8" name="합성스타일"/></hh:styles></hh:refList></hh:head>';
+const HEADER = '<?xml version="1.0"?><hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head"><hh:refList><hh:charProperties itemCnt="3"><hh:charPr id="17" height="1000" textColor="#000000"><hh:ratio hangul="100" latin="100"/><hh:spacing hangul="0" latin="0"/></hh:charPr><hh:charPr id="18" height="1000" textColor="#0000FF"/><hh:charPr id="19" height="1300" textColor="#0000FF"/></hh:charProperties><hh:paraProperties><hh:paraPr id="23"/></hh:paraProperties><hh:styles><hh:style id="8" name="합성스타일"/></hh:styles></hh:refList></hh:head>';
 const arch = sections => archive(sections, { "Contents/header.xml": strToU8(HEADER) });
 /** 칸: [글|문단배열, 열, 행, 열병합, 행병합, 글자모양, 높이] */
 function tbl(rows, { id = "980", cols = 7, width = 42000 } = {}) {
@@ -49,7 +49,7 @@ test("서식1: 예시 행을 실제 행으로 바꾸고, 하위 머리글(구분
     ...[4, 5, 6, 7].map(r => [0, 1, 2, 3, 4, 5, 6].map(c => ["", c, r, 1, 1, 17, 4600])),
     [["(줄 추가 가능)", 0, 8, 1, 1, 18, 4600], ["", 1, 8], ["", 2, 8], ["", 3, 8], ["", 4, 8], ["", 5, 8], ["", 6, 8]],
   ];
-  const bytes = arch([tbl(rows)]);
+  const bytes = arch([tbl(rows, { width: 49000 })]);
   const performance = [
     { id: "a", taskName: "합성 행사 A", client: "", issuer: "합성진흥원", amount: "479500000", startDate: "2026-09-18", endDate: "2027-01-31" },
     { id: "b", taskName: "합성 행사 B", issuer: "합성재단", amount: 8000000, period: "2025.03.01 ~ 2025.06.30" },
@@ -193,4 +193,29 @@ test("ROUND 3: 종료일이 오늘 이후·'진행중'·이번 사업 자체는 
   assert.ok(candidates.find(c => c.id === "cur").excluded);
   assert.ok(!selectBest(criteria, candidates, { now: NOW }).some(id => ["cur", "same", "ing"].includes(id)));
   assert.equal(matchPerformances({ name: own }, records, { now: NOW, ownNames: [own] }).matches.some(m => m.id === "cur"), false);
+});
+
+// ───── ROUND 3: 한컴오피스 확인 반영 ─────
+import { periodText } from "../../modules/rfp/hwpx.js";
+test("ROUND 3: 좁은 칸 짧은 값은 장평·자간·글자 크기를 줄여 한 줄에, 단일 날짜 정규화, 학력 줄 나눔", () => {
+  assert.equal(periodText({ startDate: "2024-06-24" }), "2024.06.24.");
+  assert.equal(periodText({ period: "2024-06-24" }), "2024.06.24.");
+  assert.equal(periodText({ startDate: "2024-06-24", endDate: "2024-09-01" }), "2024.06.24.~\n2024.09.01.");
+  const rows = [
+    [["사업명", 0, 0], ["구분(민간/공공기관)", 1, 0], ["연령", 2, 0], ["최종학력", 3, 0]],
+    [["", 0, 1, 1, 1, 17, 2400], ["", 1, 1, 1, 1, 17, 2400], ["", 2, 1, 1, 1, 17, 2400], ["", 3, 1, 1, 1, 17, 2400]],
+  ];
+  const narrow = [["성명", 0, 0], ["연령", 1, 0], ["최종학력", 2, 0]];
+  const bytes = arch([tbl([narrow, [["", 0, 1], ["", 1, 1], ["", 2, 1, 1, 1, 17, 2400]]], { cols: 3, width: 9000 })]);
+  void rows;
+  const who = { id: "x", name: "합성이름", age: 32, educationSchool: "합성성균관대학교", educationMajor: "글로벌창업전공", educationDegree: "석사", workType: "상근" };
+  // 칸 폭 3000 안쪽에 '합성성균관대학교'(8자)는 그대로는 안 들어간다.
+  const out = fillHwpx(bytes, { staff: [who] });
+  const header = headerXml(out.bytes);
+  assert.match(header, /<hh:ratio hangul="80"/, "장평 80% 글자모양 복사본");
+  assert.match(header, /<hh:spacing hangul="-10"/);
+  const sec = sectionXml(out.bytes);
+  const paras = [...sec.matchAll(/<hp:t>(합성성균관대학교|글로벌창업전공|\(석사\))<\/hp:t>/g)].map(m => m[1]);
+  assert.deepEqual(paras, ["합성성균관대학교", "글로벌창업전공", "(석사)"], "학교 / 전공 / (학위) 줄");
+  assert.ok(!/만 32세<\/hp:t><\/hp:run><\/hp:p><hp:p/.test(sec));
 });

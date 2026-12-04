@@ -16,13 +16,13 @@ export function createForms(kit) {
   /** 칸에 들어갈 글의 예상 높이(HWP 단위). 한글은 글자 크기, 영문·숫자·기호는 0.55배 너비, 줄 간격 160%. */
   function estimateHeight(cell) {
     const margin = children(cell, 'cellMargin')[0];
-    const inner = Math.max(1000, attr(sizeOf(cell), 'width', 6000) - attr(margin, 'left', 141) - attr(margin, 'right', 141));
+    const inner = Math.max(1000, (attr(sizeOf(cell), 'width', 6000) - attr(margin, 'left', 141) - attr(margin, 'right', 141)) * 0.98);
     let total = 0;
     for (const p of paragraphsOf(cell)) {
       const run = descendants(p, 'run', true)[0], h = charHeightOf(run?.getAttribute('charPrIDRef')) || 1000;
       let used = 0, lines = 1;
       for (const ch of paraText(p)) {
-        const w = /[.,:;'`!|]/.test(ch) ? h * 0.3 : ch === ' ' ? h * 0.35 : ch.charCodeAt(0) < 256 ? h * 0.52 : h;
+        const w = /[.,:;'`!|]/.test(ch) ? h * 0.3 : ch === ' ' ? h * 0.35 : ch.charCodeAt(0) < 256 ? h * 0.55 : h;
         if (used + w > inner) { lines++; used = 0; }
         used += w;
       }
@@ -173,7 +173,7 @@ export function createForms(kit) {
       const nodes = blocks[k], tables = nodes.flatMap(tablesIn);
       const t1 = tables.find(t => isResumeHeader(gridFor(t))), t2 = tables.find(t => isCareerTable(gridFor(t)));
       if (t1) fillResumeHeader(t1, person, { emit, period, onMissing });
-      if (t2) fillCareer(t2, person, { emit, onMissing, budget: usable * 0.9 - fixedHeight(nodes, t2) });
+      if (t2) fillCareer(t2, person, { emit, onMissing, budget: (usable * 0.86 - fixedHeight(nodes, t2) * 1.1) / 1.12 });
     });
     return { blocks: people.length };
   }
