@@ -141,8 +141,9 @@ export function buildCandidates(performances, topic, { now = new Date(), amountO
 function parseWon(raw) {
   const t = String(raw ?? '');
   if (!t.trim() || /[억만천]/.test(t.replace(/원$/, ''))) return null;
-  const mid = t.indexOf('중'), d = (mid >= 0 ? t.slice(mid + 1) : t).replace(/\([^)]*\)/g, '').replace(/[^0-9]/g, '');
-  return /^\d{1,15}$/.test(d) ? Number(d) : null;
+  const mid = t.indexOf('중'), m = /^\s*(\d[\d,]*(?:\.\d+)?)\s*원?\s*$/.exec((mid >= 0 ? t.slice(mid + 1) : t).replace(/\([^)]*\)/g, ''));
+  const n = m ? Number(m[1].replace(/,/g, '')) : NaN;
+  return Number.isFinite(n) && n < 1e15 ? n : null;
 }
 
 export const eligibleFor = (c, cand, now = new Date()) => eligible(c, cand, now);

@@ -252,3 +252,8 @@ test("evaluate·team-plan 액션: 평가요소로 채점하고, 채우기 전에
   assert.ok(planned.plan.members.s1.capability);
   await assert.rejects(actions["team-plan"](form, { staff: [], performance: [], pool: [] }), /인력/);
 });
+
+test("리뷰 반영: 소수점·여러 숫자 금액은 부풀리지 않는다", () => {
+  assert.equal(formatAmount("50000000.00"), "50,000,000");
+  assert.equal(formatAmount("2025.12.1 계약 30,000,000"), null);
+});

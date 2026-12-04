@@ -35,7 +35,12 @@ const topicOf = (name, text) => [String(name || '').replace(/\.(hwpx?|pdf)$/i, '
 /** 작성안: 화면이 보낸(편집한) 것이 있으면 그대로, 없으면 규칙 → Claude 순으로 만든다. */
 async function buildPlan(form, { name, bytes }, { staff, performance, pool = [] }) {
   const given = sanitizeTeamPlan(json(form, 'plan', null), staff);
-  if (given) return given;
+  if (given) {
+    // 작성안을 만든 뒤 인력 선택이 바뀌었으면, 빠진 사람은 규칙 값으로 채운다.
+    const missing = staff.filter(p => !given.members[p.id]);
+    if (missing.length) given.members = { ...ruleTeamPlan(staff, [], { topic: given.topic }).members, ...given.members };
+    return given;
+  }
   const { unitSlots, unitNames } = orgLayout(bytes, { fileName: name });
   const { text } = staff.length ? await extractText(name, bytes) : { text: '' };
   // 사람별 주요 실적 후보: 회사 실적 중 이 제안요청서와 비슷한 순(없으면 선택한 실적).
@@ -91,7 +96,8 @@ export const actions = {
     const result = scoreSelection(criteria, candidates, selectedIds);
     // 화면에 보낼 후보는 비슷한 것, 선택된 것, 금액이 큰 것 위주로 줄인다.
     const keep = new Set(selectedIds), rank = [...candidates].sort((a, b) => b.score - a.score || (b.amount || 0) - (a.amount || 0));
-    const shown = rank.filter(c => keep.has(c.id) || c.similar).slice(0, 80);
+    const all = criteria.some(c => c.requireSimilar === false);
+    const shown = rank.filter(c => keep.has(c.id) || c.similar || all).slice(0, 80);
     return { field, criteria, candidates: shown, selectedIds, result, explanation: explain(criteria, result, { totalPoints: Number(body.totalPoints) || null }) };
   },
   async text(form) {

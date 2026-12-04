@@ -296,7 +296,9 @@ function dataRows(grid,mapping){
 function cloneRows(table,grid,r,n,clearCols){
   const tr=children(table,'tr')[r],cells=cellList(grid);if(!tr||!cells||!grid[r]?.length)return 0;
   const a=addrOf(grid[r][0]).row;
-  const spanning=cells.filter(o=>o.addr.row<=a&&a<=o.addr.row+o.rowSpan-1&&(o.addr.row<a||o.rowSpan>1));
+  // 이 행에서 시작해 아래 행까지 걸친 병합은 늘리면 다른 행을 덮으므로 복제하지 않는다.
+  if(cells.some(o=>o.addr.row===a&&o.rowSpan>1))return 0;
+  const spanning=cells.filter(o=>o.addr.row<a&&a<=o.addr.row+o.rowSpan-1);
   const bumped=new Set(spanning.map(o=>o.cell));
   for(const o of cells)if(o.addr.row>a)children(o.cell,'cellAddr')[0].setAttribute('rowAddr',String(o.addr.row+n));
   const height=Math.max(0,...grid[r].filter(c=>!bumped.has(c)).map(c=>Number(children(c,'cellSz')[0]?.getAttribute('height')||0)));
@@ -377,8 +379,9 @@ export function amountToWon(raw){
   if(typeof raw==='number')return Number.isFinite(raw)&&raw>=0?raw:null;
   let t=String(raw??'');if(!t.trim()||/[억만천]/.test(t.replace(/원$/,'')))return null;
   const mid=t.indexOf('중');if(mid>=0)t=t.slice(mid+1);
-  const d=t.replace(/\([^)]*\)/g,'').replace(/[^0-9]/g,'');
-  return /^\d{1,15}$/.test(d)?Number(d):null;
+  const m=/^\s*(\d[\d,]*(?:\.\d+)?)\s*원?\s*$/.exec(t.replace(/\([^)]*\)/g,''));
+  const n=m?Number(m[1].replace(/,/g,'')):NaN;
+  return Number.isFinite(n)&&n<1e15?n:null;
 }
 /** 서식 머리글·단위 문구에서 금액 단위('원'·'천원'·'백만원'·'억원'). 없으면 '원'. */
 export function amountUnitOf(text){
@@ -584,7 +587,10 @@ function cloneUnitColumns(table,grid,slots){
   // 한 줄 안에서 묶음을 둘로 가르는 구성(걸친 칸이 안쪽 칸과 같은 줄에 있음)은 다루지 않는다.
   if(across.some(a=>inside.some(i=>trOf(i.cell)===trOf(a.cell)&&i.addr.row===a.addr.row)))return false;
   const labelRow=label&&trOf(label);
-  const groupWidth=labelRow?children(labelRow,'tc').filter(tc=>inside.some(i=>i.cell===tc)).reduce((sum,tc)=>sum+widthOf(tc),0):0;
+  void labelRow;
+  const rowWidths=new Map();for(const o of inside)if(o.rowSpan===1){const tr=trOf(o.cell);rowWidths.set(tr,(rowWidths.get(tr)||0)+widthOf(o.cell));}
+  const groupWidth=Math.max(0,...rowWidths.values());
+  if(!groupWidth)return false;
   const total=Number(children(table,'sz')[0]?.getAttribute('width')||0);
   for(const o of cells)if(o.addr.col>=c1&&!across.includes(o))children(o.cell,'cellAddr')[0].setAttribute('colAddr',String(o.addr.col+w));
   for(const o of across){
