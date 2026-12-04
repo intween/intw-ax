@@ -21,6 +21,7 @@ export default function OrgChart({ manage, preview }) {
   const [drag, setDrag] = useState(null); // 끄는 중인 관리번호
   const [over, setOver] = useState(null); // `${부서}:${자리}`
   const [grabbed, setGrabbed] = useState(null);
+  const snapshot = useRef(null); // 집을 때의 배치(Esc 로 여기까지만 되돌림)
   const [newDepartment, setNewDepartment] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -55,11 +56,11 @@ export default function OrgChart({ manage, preview }) {
     const here = locate(person.employee_id);
     if (!here) return;
     if (grabbed !== person.employee_id) {
-      if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); setGrabbed(person.employee_id); setLive(`${person.name} 선택됨. 화살표로 옮기고 스페이스로 놓으세요.`); }
+      if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); snapshot.current = columns; setGrabbed(person.employee_id); setLive(`${person.name} 선택됨. 화살표로 옮기고 스페이스로 놓으세요.`); }
       return;
     }
     const keys = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
-    if (event.key === 'Escape') { event.preventDefault(); setGrabbed(null); setColumns(original); setLive('이동을 취소했습니다.'); return; }
+    if (event.key === 'Escape') { event.preventDefault(); setGrabbed(null); if (snapshot.current) setColumns(snapshot.current); setLive('이동을 취소했습니다.'); return; }
     if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); setGrabbed(null); setLive(`${person.name}을(를) ${here.column.department} ${here.i + 1}번째에 놓았습니다.`); return; }
     if (!keys[event.key]) return;
     event.preventDefault();
@@ -128,6 +129,7 @@ export default function OrgChart({ manage, preview }) {
             aria-label={manage ? `${person.name}, ${person.position ?? ''}. 스페이스로 집어서 방향키로 옮깁니다.` : undefined}
             onKeyDown={(e) => onKey(e, person)}
             onDragStart={manage ? (e) => { e.dataTransfer.setData('text/plain', person.employee_id); e.dataTransfer.effectAllowed = 'move'; setDrag(person.employee_id); } : undefined}
+            onBlur={() => grabbed === person.employee_id && setGrabbed(null)}
             onDragEnd={() => { setDrag(null); setOver(null); }}>
             <Avatar person={person} size={40} />
             <span className="il-org-name"><Link href={`/people/${encodeURIComponent(person.employee_id)}`} draggable={false}>{person.name}</Link>

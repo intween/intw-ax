@@ -32,7 +32,7 @@ test('toColumns/moveCard/movesBetween: 부서 이동·순서 변경은 바뀐 �
   assert.deepEqual(moved[0].people.map((p) => p.employee_id), ['T-2', 'T-4', 'T-1']);
   const moves = movesBetween(before, moved);
   assert.deepEqual(moves.find((m) => m.employee_id === 'T-4'), { employee_id: 'T-4', department: '기획실', sort_order: 1 });
-  assert.equal(moves.find((m) => m.employee_id === 'T-2'), undefined);
+  assert.equal(moves.find((m) => m.employee_id === 'T-2').sort_order, 0); // 바뀐 칸은 전체를 다시 번호 매김
   // 변화 없음·없는 사람·없는 칸
   assert.deepEqual(movesBetween(before, before), []);
   assert.equal(moveCard(before, 'NOPE', '기획실', 0), before);
@@ -83,4 +83,11 @@ test('image-resize: 긴 변 제한과 단계별 축소', () => {
   assert.equal(attempt(0).scale, 1);
   assert.ok(attempt(1).quality < attempt(0).quality);
   assert.ok(attempt(5).scale < 1 && attempt(5).quality === attempt(0).quality);
+});
+
+test('movesBetween: 끝에 놓아도 칸 전체 번호가 저장되어 새로고침 뒤 순서가 같다', () => {
+  const cols = toColumns([{ employee_id: 'a', name: '가', department: 'X' }, { employee_id: 'b', name: '나', department: 'X' }, { employee_id: 'c', name: '다', department: 'Y' }]);
+  const after = moveCard(cols, 'c', 'X', 2);
+  const saved = movesBetween(cols, after);
+  assert.deepEqual(saved.filter((m) => m.department === 'X').map((m) => [m.employee_id, m.sort_order]), [['a', 0], ['b', 1], ['c', 2]]);
 });

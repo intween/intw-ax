@@ -26,6 +26,7 @@ export async function POST(request, { params }) {
   const g = await guard(request, params);
   if (g.response) return g.response;
   const declared = Number(request.headers.get('content-length') || 0);
+  if (!declared) return reply({ error: '사진 크기를 확인할 수 없습니다.' }, 411);
   if (declared > MAX_PHOTO_BYTES + 4096) return reply({ error: '사진은 1MB 이하여야 합니다.' }, 413);
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (bytes.length > MAX_PHOTO_BYTES) return reply({ error: '사진은 1MB 이하여야 합니다.' }, 413);
