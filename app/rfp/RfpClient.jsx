@@ -86,6 +86,7 @@ function Help({ label, children }) {
  *  버튼(추가 →/← 빼기/위·아래)으로도 모두 할 수 있다. 전체 선택·선택 해제는 검색으로 걸러진 항목에만 적용한다. */
 function CandidateList({ label, rows, values, setValues, describe, reasons, excluded, board = false, max = 50 }) {
   const [query, setQuery] = useState(''), [drag, setDrag] = useState(null);
+  const mime = `application/x-rfp-${label}`; // 목록마다 달라서 다른 목록·조직도 칩이 떨어져도 무시된다
   const normalized = query.trim().toLowerCase();
   const visible = rows.filter(row => describe(row).toLowerCase().includes(normalized));
   const selected = new Set(values), byId = new Map(rows.map(row => [row.id, row]));
@@ -93,7 +94,7 @@ function CandidateList({ label, rows, values, setValues, describe, reasons, excl
   const pool = visible.filter(row => !selected.has(row.id));
   const room = Math.max(0, max - values.length);
   const add = (id, at) => {
-    if (selected.has(id) || values.length >= max) return;
+    if (!byId.has(id) || selected.has(id) || values.length >= max) return;
     const next = [...values]; next.splice(at ?? next.length, 0, id); setValues(next);
   };
   const remove = id => setValues(values.filter(x => x !== id));
@@ -103,16 +104,16 @@ function CandidateList({ label, rows, values, setValues, describe, reasons, excl
   const allowed = pool.filter(row => !excluded?.[row.id]).length;
   const drop = (to, at) => event => {
     event.preventDefault();
-    const id = drag?.id || event.dataTransfer.getData('text/plain'); setDrag(null);
-    if (!id) return;
+    const id = drag?.id ?? rows.find(row => String(row.id) === event.dataTransfer.getData(mime))?.id; setDrag(null);
+    if (id === undefined || !byId.has(id)) return;
     if (to === 'chosen') (selected.has(id) ? move(id, at ?? values.length) : add(id, at));
     else remove(id);
   };
   const over = event => event.preventDefault();
-  const Item = ({ row, mode, index }) => {
+  const renderItem = (row, mode, index) => {
     const note = excluded?.[row.id];
-    return <li className={`rfp-pick${note ? ' rfp-excluded' : ''}${drag?.id === row.id ? ' dragging' : ''}`} draggable
-      onDragStart={event => { setDrag({ id: row.id }); event.dataTransfer.setData('text/plain', String(row.id)); event.dataTransfer.effectAllowed = 'move'; }}
+    return <li key={row.id} className={`rfp-pick${note ? ' rfp-excluded' : ''}${drag?.id === row.id ? ' dragging' : ''}`} draggable
+      onDragStart={event => { setDrag({ id: row.id }); event.dataTransfer.setData(mime, String(row.id)); event.dataTransfer.effectAllowed = 'move'; }}
       onDragEnd={() => setDrag(null)} onDragOver={mode === 'chosen' ? over : undefined} onDrop={mode === 'chosen' ? event => { event.stopPropagation(); drop('chosen', index)(event); } : undefined}>
       <span className="rfp-pick-text">{mode === 'chosen' && <b>{index + 1}. </b>}{describe(row)}{note && <em className="rfp-pick-note"> {note}</em>}
         {mode === 'chosen' && reasons?.[row.id] && <small className="muted rfp-why">이유: {reasons[row.id].join(' · ')}</small>}</span>
@@ -137,10 +138,10 @@ function CandidateList({ label, rows, values, setValues, describe, reasons, excl
     {count}{toolbar}
     <div className="rfp-board2">
       <div onDragOver={over} onDrop={drop('pool')}><h4>후보 <small className="muted">{pool.length}</small></h4>
-        <ul className="rfp-picks">{pool.map(row => <Item key={row.id} row={row} mode="pool" />)}
+        <ul className="rfp-picks">{pool.map(row => renderItem(row, 'pool'))}
           {!pool.length && <li className="muted">{normalized ? '검색 결과가 없습니다.' : rows.length ? '모두 선택했습니다.' : '현재 권한으로 선택할 수 있는 자료가 없습니다.'}</li>}</ul></div>
       <div onDragOver={over} onDrop={drop('chosen')}><h4>선택됨 <small className="muted">채우는 순서</small></h4>
-        <ul className="rfp-picks">{chosen.map((row, index) => <Item key={row.id} row={row} mode="chosen" index={index} />)}
+        <ul className="rfp-picks">{chosen.map((row, index) => renderItem(row, 'chosen', index))}
           {!chosen.length && <li className="muted">왼쪽에서 끌어 오거나 ‘추가 →’를 누르세요.</li>}</ul></div>
     </div>
   </fieldset>;

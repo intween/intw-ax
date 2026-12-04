@@ -401,7 +401,6 @@ function dateParts(value){const m=/(\d{4})\s*[.\-/년]\s*(\d{1,2})(?:\s*[.\-/월
 export function periodText(record,format='day'){
   let a=dateParts(record.startDate),b=dateParts(record.endDate);
   if(!a||!b){const both=[...String(record.period??'').matchAll(/\d{4}\s*[.\-/년]\s*\d{1,2}(?:\s*[.\-/월]\s*\d{1,2})?/g)].map(m=>dateParts(m[0]));if(both.length>=2){a=a||both[0];b=b||both.at(-1);}}
-  if(a&&!b&&!String(record.period??'').trim())b=null;
   if((a&&!b)||(!a&&b)){const one=a||b;return format==='month'?`${one[0]}.${one[1]}`:one[2]?`${one[0]}.${one[1]}.${one[2]}.`:`${one[0]}.${one[1]}.`;}
   if(!a||!b){const only=[...String(record.period??'').matchAll(/\d{4}\s*[.\-/년]\s*\d{1,2}(?:\s*[.\-/월]\s*\d{1,2})?/g)];if(only.length===1){const x=dateParts(only[0][0]);return format==='month'?`${x[0]}.${x[1]}`:x[2]?`${x[0]}.${x[1]}.${x[2]}.`:`${x[0]}.${x[1]}.`;}}
   if(!a||!b)return typeof record.period==='string'?record.period.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').trim().slice(0,200):'';
@@ -731,7 +730,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
     if(inner<=0)return;
     for(const p of paragraphsOf(cell)){
       const text=paraText(p);if(!text||text.length>14)continue;
-      const runs=descendants(p,'run',true);const id0=runs[0]?.getAttribute('charPrIDRef');if(id0==null)continue;
+      const runs=descendants(p,'run',true);const id0=runs[0]?.getAttribute('charPrIDRef');if(id0==null||runs.some(run=>run.getAttribute('charPrIDRef')!==id0))continue;
       const h=charHeightOf(id0)||1000,chars=[...text];
       const width=(ratio,spacing,height)=>chars.reduce((sum,ch)=>sum+glyphWidth(ch)*height*ratio/100+height*spacing/100,0);
       const steps=[[100,0,h],[80,-10,h],[80,-10,Math.round(h*0.9)],[80,-10,800],[75,-10,700]];

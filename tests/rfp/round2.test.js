@@ -219,3 +219,11 @@ test("ROUND 3: 좁은 칸 짧은 값은 장평·자간·글자 크기를 줄여 
   assert.deepEqual(paras, ["합성성균관대학교", "글로벌창업전공", "(석사)"], "학교 / 전공 / (학위) 줄");
   assert.ok(!/만 32세<\/hp:t><\/hp:run><\/hp:p><hp:p/.test(sec));
 });
+
+test("리뷰 반영: 연도 없는 제안요청서 이름은 작년 같은 사업을 제외하지 않고, 월만 있는 종료일은 월말", () => {
+  const prev = { id: "p", taskName: "합성 과학영재 페스티벌 운영 용역", year: "2025", endDate: "2025-12-31" };
+  assert.equal(excludeReason(prev, { now: NOW, ownNames: ["합성 과학영재 페스티벌 운영 용역"] }), null);
+  assert.ok(excludeReason({ ...prev, year: "2026", endDate: undefined }, { now: NOW, ownNames: ["합성 과학영재 페스티벌 운영 용역"] }));
+  assert.equal(excludeReason({ id: "m", taskName: "합성 행사 기획", endDate: "2026-12" }, { now: NOW }), "진행 중 — 제외", "12월 말까지 진행");
+  assert.equal(excludeReason({ id: "m", taskName: "진행중인 사업 모니터링 용역", year: "2025" }, { now: NOW }), null);
+});

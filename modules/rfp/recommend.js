@@ -41,7 +41,7 @@ export function decideField(text) {
 }
 /** 종료일(YYYY-MM-DD 또는 기간 글의 마지막 날짜). 없으면 null. */
 function endDateOf(r) {
-  const parse = v => { const m = /(\d{4})\s*[.\-/년]\s*(\d{1,2})(?:\s*[.\-/월]\s*(\d{1,2}))?/.exec(String(v ?? '')); return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3] || 28)) : null; };
+  const parse = v => { const m = /(\d{4})\s*[.\-/년]\s*(\d{1,2})(?:\s*[.\-/월]\s*(\d{1,2}))?/.exec(String(v ?? '')); return m ? (m[3] ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(Number(m[1]), Number(m[2]), 0)) : null; };
   const direct = parse(r.endDate);
   if (direct) return direct;
   const all = [...String(r.period ?? '').matchAll(/\d{4}\s*[.\-/년]\s*\d{1,2}(?:\s*[.\-/월]\s*\d{1,2})?/g)];
@@ -49,12 +49,14 @@ function endDateOf(r) {
 }
 const yearsIn = s => new Set(String(s ?? '').match(/20\d{2}/g) || []);
 /** 이 제안요청서 자체의 사업(현재 계약)과 같은 사업인가: 연도가 다르면 다른 사업, 같거나 없으면 제목 유사도 0.8 이상. */
-export function sameProject(recordTitle, projectName, recordYear) {
+export function sameProject(recordTitle, projectName, recordYear, now = new Date()) {
   const a = normTitle(recordTitle), b = normTitle(projectName);
   if (!a || !b) return false;
   if (Math.min(a.length, b.length) < 6) return a === b && String(recordTitle).replace(/\s/g, '') === String(projectName).replace(/\s/g, '');
   const ya = yearsIn(`${recordTitle} ${recordYear ?? ''}`), yb = yearsIn(projectName);
   if (ya.size && yb.size && ![...ya].some(y => yb.has(y))) return false;
+  // 제안요청서 이름에 연도가 없으면 올해(또는 연도 미기재) 실적만 '현재 사업'으로 본다. 작년의 같은 이름 사업은 과거 실적이다.
+  if (!yb.size && ya.size && ![...ya].some(y => Number(y) >= now.getFullYear())) return false;
   return a === b || diceSim(bigrams(a), bigrams(b)) >= 0.8;
 }
 /**
@@ -62,10 +64,10 @@ export function sameProject(recordTitle, projectName, recordYear) {
  * ownNames: 제안요청서 사업명 후보들(파일 제목·공고명).
  */
 export function excludeReason(r, { now = new Date(), ownNames = [] } = {}) {
-  if (/진행\s*중/.test(String(r?.taskName ?? ''))) return '진행 중 — 제외';
+  if (/[(\[（]\s*진행\s*중\s*[)\]）]|진행\s*중\s*$/.test(String(r?.taskName ?? '').trim())) return '진행 중 — 제외';
   const end = endDateOf(r || {});
   if (end && end.getTime() > now.getTime()) return '진행 중 — 제외';
-  if (ownNames.some(n => n && sameProject(r?.taskName, n, r?.year))) return '이번 제안요청서의 현재 사업 — 제외';
+  if (ownNames.some(n => n && sameProject(r?.taskName, n, r?.year, now))) return '이번 제안요청서의 현재 사업 — 제외';
   return null;
 }
 export const normalizeOrg = org => String(org ?? '').replace(/\(재\)|\(사\)|\(주\)|재단법인|사단법인|주식회사|특수법인/g, '').replace(/\s+/g, '').trim();
