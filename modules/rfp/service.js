@@ -36,10 +36,19 @@ const topicOf = (name, text) => [String(name || '').replace(/\.(hwpx?|pdf)$/i, '
 export function projectNameOf(text, name = '') {
   const lines = String(text || '').split('\n').map(l => l.trim()).filter(Boolean);
   const clean = v => String(v || '').replace(/[「」『』]/g, '').replace(/\s+/g, ' ').trim();
-  const i = lines.findIndex(l => /^사업\s*명$/.test(l));
-  if (i >= 0 && lines[i + 1] && clean(lines[i + 1]).length >= 4) return clean(lines[i + 1]).slice(0, 150);
-  const quoted = lines.map(l => /[「『]([^」』]{6,120})[」』]/.exec(l)?.[1]).find(Boolean);
-  return clean(quoted || String(name).replace(/\.(hwpx?|pdf)$/i, '').replace(/제안\s*요청서/g, ''));
+  const squash = l => l.replace(/\s/g, '');
+  // '사 업 명 : 이름'·'사 업 명이름주관기관…'·'사 업 명' 다음 줄.
+  for (const [i, l] of lines.entries()) {
+    if (!/^사\s*업\s*명/.test(l)) continue;
+    const rest = clean(l.replace(/^사\s*업\s*명\s*[:：]?\s*/, '').replace(/\s*주\s*관\s*기\s*관.*$/, ''));
+    if (rest.length >= 6 && !/^(?:칭|기간|금액|비|내용|명|및|등|은|는|이|가|을|를|의)(?:\s|$)|^(?:칭|기간|금액|비|내용|명)/.test(rest) && !/(?:\.{3,}|…)\s*\d*$|(?:입니다|한다|된다|있다)\.?$/.test(rest)) return rest.slice(0, 150);
+    if (squash(l).replace(/[:：]/g, '') === '사업명' && lines[i + 1] && clean(lines[i + 1]).length >= 4) return clean(lines[i + 1]).slice(0, 150);
+  }
+  // 따옴표 인용: 사업·용역·행사처럼 사업 이름다운 것 중 가장 자주 나온 것(규정·법령 이름은 제외).
+  const quotes = lines.flatMap(l => [...l.matchAll(/[「『]([^」』]{6,120})[」』]/g)].map(m => clean(m[1]))).filter(q => /용역|사업|행사|운영|대행/.test(q) && !/규정|법률|시행령|지침|조례|고시|훈령|규칙/.test(q));
+  const count = new Map(); for (const q of quotes) count.set(q, (count.get(q) || 0) + 1);
+  const best = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return clean(best || String(name).replace(/\.(hwpx?|pdf)$/i, '').replace(/제안\s*요청서/g, ''));
 }
 /** 사업기간 글을 '계약체결일 ~ 2027.1.31.'·'2027.1.1. ~ 2027.12.31.' 꼴로. '2027년 1월 1일부터 12월 31일까지 (12개월)'도 읽는다. */
 const periodClean = raw => {
@@ -60,10 +69,10 @@ export function periodOf(text) {
   const raw = found.find(v => /\d/.test(v) && !/년\s*월\s*일/.test(v));
   return periodClean(raw).slice(0, 60);
 }
-const FIELD_LABEL = { age: '연령', phone: '휴대전화', email: '이메일', certificates: '자격증', education: '학력', educationGraduate: '학력', careerYears: '해당분야 근무경력', career: '경력(채울 실적 없음)', department: '소속', position: '직위', amount: '계약금액', client: '발주처', period: '사업기간', taskName: '사업명', participation: '참여구분', participationPeriod: '사업참여기간', capability: '주요업무 수행능력', role: '담당업무' };
+const FIELD_LABEL = { ceo: '대표자(선택한 인력 중 대표이사 없음)', founded: '설립년도', finance: '재무 현황(자본금·매출액·순이익)', age: '연령', phone: '휴대전화', email: '이메일', certificates: '자격증', education: '학력', educationGraduate: '학력', careerYears: '해당분야 근무경력', career: '경력(채울 실적 없음)', department: '소속', position: '직위', amount: '계약금액', client: '발주처', period: '사업기간', taskName: '사업명', participation: '참여구분', participationPeriod: '사업참여기간', capability: '주요업무 수행능력', role: '담당업무' };
 /** 채우지 못해 빈칸으로 둔 값을 사람별로 묶어 '확인할 것' 글로. */
 export function checksOf(missing, staff, performance, notes) {
-  const who = new Map([...staff.map(p => [String(p.id), p.name]), ...performance.map(p => [String(p.id), p.taskName])]);
+  const who = new Map([['company', '별지 3호 일반현황'], ...staff.map(p => [String(p.id), p.name]), ...performance.map(p => [String(p.id), p.taskName])]);
   const by = new Map();
   for (const m of missing || []) { if (!FIELD_LABEL[m.field]) continue; const set = by.get(m.id) || new Set(); set.add(FIELD_LABEL[m.field]); by.set(m.id, set); }
   const out = [...by].map(([id, set]) => `${who.get(String(id)) || '항목'}: ${[...set].join(', ')} — 비워 두었습니다`);
@@ -76,7 +85,7 @@ function projectsFor(person, works, plan) {
   const since = Number(String(person.hiredOn || '').slice(0, 4)) || 0;
   const role = plan.members?.[person.id]?.role || '';
   return works.filter(w => w?.taskName && (!since || !Number(w.year) || Number(w.year) >= since)).slice(0, 12)
-    .map(w => ({ name: w.taskName, period: periodText(w, 'month').replace(/\n/g, '').replace(/~/g, ' ~ '), role, client: w.client || w.issuer || '' }));
+    .map(w => ({ name: w.taskName, period: (periodText(w, 'month').replace(/\n/g, '').replace(/~/g, ' ~ ') || String(w.year || '').replace(/\D/g, '').slice(0, 4)), role, client: w.client || w.issuer || '' }));
 }
 /** 작성안: 화면이 보낸(편집한) 것이 있으면 그대로, 없으면 규칙 → Claude 순으로 만든다. */
 async function buildPlan(form, { name, bytes, text = '', works }, { staff, performance }) {
@@ -107,7 +116,7 @@ export const actions = {
     const analysis = analyzeHwpx(bytes, { fileName: name });
     const requirements = extractSubmissionRequirements(bytes, { fileName: name });
     const { text } = await extractText(name, bytes);
-    return { analysis, requirements, recommendationText: text.slice(0, 10000), aiPlan: aiPlanEnabled(), evaluation: parseEvaluation(text) };
+    return { analysis, requirements, projectName: projectNameOf(text, ''), recommendationText: text.slice(0, 10000), aiPlan: aiPlanEnabled(), evaluation: parseEvaluation(text) };
   },
   async fill(form, { staff, performance, pool = [], notes = null }) {
     const { name, bytes } = await fileBytes(form, 'file');

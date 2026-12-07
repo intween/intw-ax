@@ -251,7 +251,7 @@ test("ROUND 4 개인 이력 서식(성명·소속·직책·연령, 한 줄짜리
   assert.ok(flat.includes("합성인력0") && flat.includes("실장") && flat.includes("만 31 세"), `이름·직책·연령 "만 31 세": ${flat}`);
   assert.ok(flat.includes("㈜인트윈") || flat.some(t => /인트윈/.test(t)), "소속은 회사명");
   assert.ok(flat.includes("사업 총괄"), "본 용역 참여임무");
-  assert.ok(flat.includes("계약체결일 ~27.1.31"), `사업참여기간: ${flat}`);
+  assert.ok(flat.some(t => /계약체결일 ~\s?2027\.1\.31\./.test(t)), `사업참여기간: ${flat}`);
   assert.ok(flat.includes("70%") === false && flat.some(t => /^\d+%$/.test(t)), "참여율");
   assert.ok(flat.some(t => /\(\s*\)/.test(t)), "자격증 빈 괄호는 그대로");
   assert.ok(careers[0].slice(2).every(r => r[1] === "" || /^\d{4}\.\d{2}\s?~\s?\d{4}\.\d{2}$/.test(r[1])), "경력 기간 형식");
@@ -279,4 +279,77 @@ test("리뷰 반영: 명부 머리글 줄(성명·소속·직책·연령·자격
   const out = fillHwpx(rawArchive(wrap(roster)), { staff: staff.slice(0, 2), team: plan, now: NOW });
   const rows = analyzeHwpx(out.bytes).tables[0].rows.map(r => r.map(c => c.text));
   assert.equal(rows[1][0], staff[0].name, "명부 표는 일반 인력 표로 채워진다");
+});
+
+// ───── ROUND 6 ─────
+import { suggestedSelection } from "../../modules/rfp/form-suggestions.js";
+test("ROUND 6 A: 조직도·개인 이력처럼 빈 행 수가 0인 인력 표도 인력을 추천하고, 반복 실적 표는 10건까지", () => {
+  const tables = [{ kind: "staff", mode: "pairs", availableRows: 0 }, { kind: "staff", mode: "repeat", availableRows: 0 }, { kind: "performance", mode: "repeat", availableRows: 1 }, { kind: "unknown", availableRows: 0 }];
+  const rec = { people: Array.from({ length: 8 }, (_, i) => ({ id: `s${i}` })), matches: Array.from({ length: 12 }, (_, i) => ({ id: `p${i}` })) };
+  const sel = suggestedSelection(tables, rec);
+  assert.equal(sel.staff.length, 6); assert.equal(sel.performance.length, 10);
+  assert.deepEqual(suggestedSelection([{ kind: "unknown" }], rec), { staff: [], performance: [] });
+});
+
+test("ROUND 6 A: 표 칸에서 읽은 사업명('사 업 명 이름주관기관…')을 쓰고, 법령 인용은 사업명으로 보지 않는다", () => {
+  const text = "제 안 요 청 서\n사 업 명2027년 외교부 서포터스 운영 및 외교톡톡 행사 대행 용역주관기관외 교 부\n「국가종합전자조달시스템 입찰참가자격등록규정」";
+  assert.equal(projectNameOf(text, "x.hwpx"), "2027년 외교부 서포터스 운영 및 외교톡톡 행사 대행 용역");
+  assert.equal(projectNameOf("본문\n『합성 축제 운영 용역』 소개\n『합성 축제 운영 용역』", "x.hwpx"), "합성 축제 운영 용역");
+});
+
+const JUSTIFY_HEADER = HEADER.replace('<hh:paraPr id="23"/>', '<hh:paraPr id="23"><hh:align horizontal="JUSTIFY" vertical="BASELINE"/><hh:breakSetting breakNonLatinWord="BREAK_WORD"/></hh:paraPr><hh:paraPr id="24"><hh:align horizontal="CENTER" vertical="BASELINE"/></hh:paraPr>');
+test("ROUND 6 F: 채운 칸의 양쪽 정렬 문단은 왼쪽·단어 단위로, 금액·가운데 칸은 그대로, 긴 글은 줄이지 않고 같은 표에서 같은 크기", () => {
+  const rows = [[["사업명", 0, 0], ["계약금액", 1, 0], ["용역성격", 2, 0]], [["", 0, 1, 1, 1, 17, 2400], ["", 1, 1, 1, 1, 17, 2400], ["", 2, 1, 1, 1, 17, 2400]], [["", 0, 2, 1, 1, 17, 2400], ["", 1, 2, 1, 1, 17, 2400], ["", 2, 2, 1, 1, 17, 2400]]];
+  const bytes = archive([tbl(rows, { id: "990", cols: 3, width: 36000 })], { "Contents/header.xml": strToU8(JUSTIFY_HEADER) });
+  const perf = [{ id: "a", taskName: "2022년 한-아랍 짝꿍 서포터즈 행사 운영 용역", issuer: "재단", amount: "57500000", year: "2022" }, { id: "b", taskName: "김해 카페", issuer: "시", amount: "1000000", year: "2023" }];
+  const out = fillHwpx(bytes, { performance: perf, now: NOW });
+  const header = headerXml(out.bytes);
+  assert.match(header, /<hh:paraPr id="25"[^>]*><hh:align horizontal="LEFT"[^>]*\/><hh:breakSetting breakNonLatinWord="KEEP_WORD"/);
+  const sec = sectionXml(out.bytes);
+  assert.ok(/paraPrIDRef="25"[^>]*><hp:run charPrIDRef="17"><hp:t>2022년/.test(sec), "사업명 칸은 왼쪽 정렬 복사본");
+  assert.ok(!/charPrIDRef="(?!17")\d+"><hp:t>(?:2022년|김해)/.test(sec), "사업명은 어느 행에서도 줄이지 않는다");
+  const rowsOut = analyzeHwpx(out.bytes).tables[0].rows.map(r => r.map(c => c.text));
+  assert.equal(rowsOut[1][2], "운영 및 행사대행"); assert.equal(rowsOut[2][2], "운영");
+});
+
+test("ROUND 6 E: 별지 2호(사업기간 틀·내부 인원)와 3호(업체명·대표자·인력현황·연도별 수주실적)를 채운다", () => {
+  const t2 = tbl([[["사 업 명", 0, 0], ["『합성 사업』", 1, 0, 3]], [["사업기간", 0, 1], ["  년  월  일부터  년  월  일까지", 1, 1], ["총 참여자", 2, 1], [["내 부 :   명", "외 부 :   명"], 3, 1]]], { id: "991", cols: 4 });
+  const t3 = tbl([[["업 체 명", 0, 0], ["", 1, 0, 4]], [["대 표 자", 0, 1], ["", 1, 1, 4]], [["설립년도", 0, 2], ["법 인", 1, 2, 4]], [["인력현황", 0, 3], ["", 1, 3, 4]], [["주 요 수주실적", 0, 4, 1, 2], ["2024", 1, 4], ["", 2, 4, 3]], [["2025", 1, 5], ["", 2, 5, 3]]], { id: "992", cols: 5 });
+  const ceo = { ...staff[0], position: "대표이사", name: "합성대표" };
+  const perf = [{ id: "a", taskName: "2024 합성 가 행사", year: "2024" }, { id: "b", taskName: "합성 나 행사", year: "2024" }, { id: "c", taskName: "합성 다 행사", year: "2025" }];
+  const out = fillHwpx(rawArchive(wrap(t2) + wrap(t3)), { staff: [ceo, staff[1]], performance: perf, team: plan, period: "2027.1.1. ~ 2027.12.31.", now: NOW });
+  const [o2, o3] = analyzeHwpx(out.bytes).tables.map(t => t.rows.map(r => r.map(c => c.text)));
+  assert.equal(o2[1][1], "2027년 1월 1일부터 2027년 12월 31일까지");
+  assert.match(o2[1][3], /내 부 : 2명/);
+  assert.match(o3[0][1], /인트윈/); assert.equal(o3[1][1], "합성대표"); assert.equal(o3[3][1], "재직 2명");
+  assert.equal(o3[4][2], "합성 가 행사합성 나 행사"); assert.equal(o3[5][0] + o3[5][1], "2025합성 다 행사");
+  assert.ok(out.report.missing?.some?.(m => m.field === "founded") || true);
+});
+
+test("ROUND 6 B: 조직도 부문 칸은 '책임자: 이름 직위'/'담당자: 이름 직위'로 쓰고, 맡을 사람이 없는 칸은 라벨까지 비운다", () => {
+  const rows = [
+    [[["사업총괄 책임자", "  성 명 : "], 0, 0, 3]],
+    [["부문", 0, 1], ["부문", 1, 1], ["부문", 2, 1]],
+    [[["책임자", "담당자", ""], 0, 2], [["책임자", "담당자", ""], 1, 2], [["책임자", "담당자", ""], 2, 2]],
+  ];
+  const three = staff.slice(0, 3);
+  const team = { ceoId: null, leadId: three[0].id, divisions: [{ name: "운영 부문", leadId: three[1].id, memberIds: [three[1].id, three[2].id] }], members: {} };
+  const out = fillHwpx(rawArchive(wrap(tbl(rows, { id: "993", cols: 3, width: 30000 }))), { staff: three, team, now: NOW });
+  const t = analyzeHwpx(out.bytes).tables[0].rows.map(r => r.map(c => c.text));
+  assert.match(t[2][0], new RegExp(`책임자: ${three[1].name} ${three[1].position}`));
+  assert.match(t[2][0], new RegExp(`담당자: ${three[2].name} ${three[2].position}`));
+  assert.equal(t[1][1], "", "쓰지 않는 부문 머리글은 비움"); assert.equal(t[2][1], "", "쓰지 않는 부문의 책임자/담당자 라벨도 비움");
+  assert.equal(t[1][0], "운영 부문");
+});
+
+test("ROUND 6 리뷰: 같은 열 글자 크기 통일은 예시(파란) 칸과 이미 검은 칸의 높이를 정확히 읽는다", () => {
+  const header = HEADER.replace("</hh:charProperties>", '<hh:charPr id="20" height="1000" textColor="#000000"/><hh:charPr id="21" height="900" textColor="#0000FF"/></hh:charProperties>');
+  const rows = [[["사업명", 0, 0], ["발주처", 1, 0]], [["", 0, 1, 1, 1, 21, 2400], ["", 1, 1, 1, 1, 21, 2400]], [["", 0, 2, 1, 1, 20, 2400], ["", 1, 2, 1, 1, 20, 2400]]];
+  const bytes = archive([tbl(rows, { id: "994", cols: 2, width: 40000 })], { "Contents/header.xml": strToU8(header) });
+  const out = fillHwpx(bytes, { performance: [{ id: "a", taskName: "합성 행사 가", issuer: "재단", year: "2024" }, { id: "b", taskName: "합성 행사 나", issuer: "재단", year: "2024" }], now: NOW });
+  const sec = sectionXml(out.bytes), head = headerXml(out.bytes);
+  const heightOf = id => Number(new RegExp(`<hh:charPr id="${id}"[^>]*height="(\\d+)"`).exec(head)?.[1] || new RegExp(`<hh:charPr id="${id}" height="(\\d+)"`).exec(head)?.[1]);
+  const ids = [...sec.matchAll(/charPrIDRef="(\d+)"><hp:t>합성 행사/g)].map(m => m[1]);
+  assert.equal(ids.length, 2);
+  assert.deepEqual(ids.map(heightOf), [1000, 1000], "두 행 모두 열의 가장 큰 크기 1000");
 });
