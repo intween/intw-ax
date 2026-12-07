@@ -11,7 +11,10 @@ import { createForms, isExampleText } from './hwpx-forms.js';
 
 const HP = 'http://www.hancom.co.kr/hwpml/2011/paragraph';
 const SECTION_RE = /^Contents\/section\d+\.xml$/;
-export const HWPX_LIMITS = Object.freeze({ fileBytes: 10 * 1024 * 1024, expandedBytes: 40 * 1024 * 1024, entryBytes: 12 * 1024 * 1024, entries: 1024, tables: 500, cells: 30000, ratio: 200 });
+export const HWPX_LIMITS = Object.freeze({ fileBytes: 10 * 1024 * 1024, expandedBytes: 160 * 1024 * 1024, entryBytes: 12 * 1024 * 1024, mediaBytes: 48 * 1024 * 1024, mediaRatio: 4000, entries: 1024, tables: 500, cells: 30000, ratio: 200 });
+// 한컴이 기본으로 넣는 Scripts/ 빈 함수 스텁. 이름이 이 둘이고 내용이 함수 선언뿐일 때만 허용한다.
+const SCRIPT_STUB=/^Scripts\/(?:header|source)Scripts\.js$/i,MEDIA_RE=/^BinData\/[^/]+\.(?:bmp|png|jpe?g|gif|tif?f|wmf|emf|webp|svg)$/i;
+const isScriptStub=data=>{if(data.length>2048)return false;const utf16=data.length>1&&(data[1]===0||(data[0]===0xff&&data[1]===0xfe));const raw=new TextDecoder(utf16?'utf-16le':'utf-8').decode(data).replace(/^\ufeff/,'');if(/@/.test(raw))return false;const text=raw.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm,'');const rest=text.replace(/var\s+Documents\s*=\s*XHwpDocuments\s*;/g,'').replace(/var\s+Document\s*=\s*Documents\.Active_XHwpDocument\s*;/g,'').replace(/function\s+[A-Za-z_$][\w$]*\s*\(\s*[\w$,\s]*\)\s*\{\s*\}/g,'').replace(/[\s;]+/g,'');return rest==='';};
 const STAFF_FIELDS = [['_index','연번'],['assignment','구분(전담·참여)'],['division','부문·분야'],['company','업체명'],['companyPosition','소속(직위)'],['name','성명'],['department','부서'],['position','직위'],['employmentType','고용형태'],['education','학력 (학교·전공·학위)'],['educationMajorDegree','전공(학위)'],['educationSchool','최종학교'],['educationMajor','전공'],['educationDegree','학위'],['educationGraduationYear','졸업연도'],['careerYears','검증된 경력'],['employmentTenure','입사 후 근속'],['joinDate','입사일'],['role','담당업무'],['mainWork','주요 수행실적'],['capability','주요업무 수행능력'],['age','연령(만)'],['certificates','자격증'],['remark','비고(빈칸 유지)']];
 const PERF_FIELDS = [['_index','연번'],['taskName','사업·과업명'],['client','발주처'],['amount','계약금액'],['period','수행기간'],['startDate','시작일'],['endDate','종료일'],['description','수행내용'],['year','수행연도'],['share','참여지분'],['field','분야'],['evidenceVerified','증빙 확인'],['clientType','발주처 구분(공공기관)'],['status','완료여부(이행완료)'],['remark','비고(빈칸 유지)']];
 export const HWPX_FIELDS = Object.freeze({ staff: STAFF_FIELDS.map(([value,label])=>({value,label})), performance: PERF_FIELDS.map(([value,label])=>({value,label})) });
@@ -77,20 +80,23 @@ export function readHwpxArchive(input,{fileName='서식.hwpx'}={}) {
     let name;try{name=new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(pos+46,pos+46+nameLength));}catch{fail('UTF-8 ZIP 항목 이름만 지원합니다.');}
     if(!name || seen.has(name) || name.startsWith('/') || name.includes('\\') || name.split('/').includes('..') || /[\x00-\x1f]/.test(name))fail('중복 또는 안전하지 않은 ZIP 경로입니다.');
     if(flags&1 || ![0,8].includes(method) || originalSize===0xffffffff || localOffset===0xffffffff)fail('암호화·ZIP64·미지원 압축 방식은 처리하지 않습니다.');
-    if(originalSize>HWPX_LIMITS.entryBytes || originalSize/Math.max(1,compressedSize)>HWPX_LIMITS.ratio || (total+=originalSize)>HWPX_LIMITS.expandedBytes)fail('압축 해제 크기 또는 압축 비율 제한을 초과했습니다.');
-    if(/(?:^|\/)(?:scripts?|javascript|activex|embeddings?|oleobjects?|_xmlsignatures|signatures?)(?:\/|\.)|\.(?:exe|dll|js|vbs|ps1|bat|cmd)$/i.test(name))fail('실행 코드·임베디드 객체·서명이 포함된 HWPX는 지원하지 않습니다.');
+    const media=MEDIA_RE.test(name);
+    if(originalSize>(media?HWPX_LIMITS.mediaBytes:HWPX_LIMITS.entryBytes) || originalSize/Math.max(1,compressedSize)>(media?HWPX_LIMITS.mediaRatio:HWPX_LIMITS.ratio) || (total+=originalSize)>HWPX_LIMITS.expandedBytes)fail(`압축 해제 크기 또는 압축 비율 제한을 초과했습니다. (항목: ${name})`);
+    const stub=SCRIPT_STUB.test(name);
+    if(!stub&&/(?:^|\/)(?:scripts?|javascript|activex|embeddings?|oleobjects?|_xmlsignatures|signatures?)(?:\/|\.)|\.(?:exe|dll|js|vbs|ps1|bat|cmd)$/i.test(name))fail(`실행 코드·임베디드 객체·서명이 포함된 HWPX는 지원하지 않습니다. (항목: ${name})`);
     if(localOffset+30>offset || u32(localOffset)!==0x04034b50 || u16(localOffset+8)!==method || u16(localOffset+6)!==flags)fail('ZIP 로컬 헤더가 일치하지 않습니다.');
     const localNameLength=u16(localOffset+26),localExtra=u16(localOffset+28),start=localOffset+30+localNameLength+localExtra;
     if(start+compressedSize>offset)fail('ZIP 데이터 범위를 벗어났습니다.');
     let localName;try{localName=new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(localOffset+30,localOffset+30+localNameLength));}catch{fail('ZIP 파일 이름이 손상되었습니다.');}
     if(localName!==name)fail('ZIP 파일 이름이 일치하지 않습니다.');
-    seen.add(name);entries.push({name,method,originalSize,compressedSize,start,crc:u32(pos+16)});pos=end;
+    seen.add(name);entries.push({name,stub,method,originalSize,compressedSize,start,crc:u32(pos+16)});pos=end;
   }
   if(pos!==eocd)fail('ZIP 중앙 디렉터리 크기가 올바르지 않습니다.');
   const files=new Map();
   for(const entry of entries){
     let data;try{data=entry.method===0?bytes.slice(entry.start,entry.start+entry.compressedSize):inflateSync(bytes.subarray(entry.start,entry.start+entry.compressedSize),{out:new Uint8Array(entry.originalSize)});}catch{fail('HWPX 압축 데이터를 읽지 못했습니다.');}
     if(data.length!==entry.originalSize || crc32(data)!==entry.crc)fail('ZIP 크기 또는 CRC 검사가 실패했습니다.');
+    if(entry.stub&&!isScriptStub(data))fail(`실행 코드·임베디드 객체·서명이 포함된 HWPX는 지원하지 않습니다. (항목: ${entry.name})`);
     if(/\.(?:xml|hpf|rels)$/i.test(entry.name)) {
       const doc=parseXml(data);
       if(descendants(doc,'Relationship').some(node=>node.getAttribute('TargetMode')==='External'))fail('외부 참조 관계가 있는 문서는 지원하지 않습니다.');
@@ -177,6 +183,15 @@ function rowRole(text){
 const paragraphsOf=cell=>descendants(cell,'p',true);
 const paraText=p=>descendants(p,'t',true).map(n=>n.textContent||'').join('');
 const roleLines=cell=>paragraphsOf(cell).some(p=>!!lineKind(paraText(p)));
+/** '사업총괄 책임자 / 성 명 :' 처럼 한 칸 안에 역할 제목과 빈 항목 줄이 함께 있는 카드. */
+const CARD_WORD=/^(성명|이름|직위|직책|직급)\s*[:：]?$/;
+function cardLines(cell){
+  const paras=paragraphsOf(cell).map(p=>({p,t:paraText(p)})).filter(x=>x.t.trim());
+  if(paras.length<2)return null;
+  const type=orgLabel(paras[0].t);if(type!=='lead'&&type!=='ceo')return null;
+  const rows=paras.slice(1).map(x=>({p:x.p,word:(CARD_WORD.exec(x.t.replace(/\s/g,''))||[])[1]}));
+  return rows.length&&rows.every(r=>r.word)?{type,rows}:null;
+}
 const FIELD_WORD=/^(?:성명|이름|소속|부서|직위|직책|직급)$/;
 /** 표 중간에 있는 인력 목록 머리글(조직도 아래 '분야·성명·직위…' 줄). 없으면 null. */
 function innerStaffHeader(grid){
@@ -205,6 +220,8 @@ function orgSlots(grid){
   const slots=[];
   for(const item of cells){
     if(item.addr.row>=cut)continue;
+    const card=cardLines(item.cell);
+    if(card){slots.push({...item,label:item,type:card.type,card:card.rows,parts:null,sub:null,lines:false,count:false,blank:false,genericLabel:false});continue;}
     const parts=placeholderParts(item.text),lines=!parts&&roleLines(item.cell),count=!parts&&!lines&&isCountText(item.text),blank=!parts&&!lines&&!count&&!tally&&isBlankCell(item.text);
     if(!parts&&!lines&&!count&&!blank)continue;
     let label=above(item),sub=null;
@@ -429,7 +446,7 @@ function safeValue(record,field,kind,index,opts={}){
   if(field==='education'){
     const clean=value=>typeof value==='string'?value.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').trim():'';
     const school=clean(record.educationSchool||record.eduSchool),major=clean(record.educationMajor||record.eduMajor),degree=clean(record.educationDegree||record.eduDegree);
-    const text=school?[school,major,degree&&`(${degree})`].filter(Boolean).join('\n'):'';
+    const text=school?[school,major?`${major}${degree?`(${degree})`:''}`:degree&&`(${degree})`].filter(Boolean).join('\n'):'';
     if(text.length>1000)fail('학력 통합 필드 값은 1,000자 이하만 지원합니다.');
     return text;
   }
@@ -445,7 +462,8 @@ function safeValue(record,field,kind,index,opts={}){
   if((value===undefined||value===null||value==='')&&aliases[field])value=record[aliases[field]];
   if(value===undefined||value===null||value==='')return '';
   if(!['string','number','boolean'].includes(typeof value))return '';
-  const text=String(value).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').trim();if(text.length>1000)fail('필드 값은 1,000자 이하만 지원합니다.');
+  let text=String(value).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').trim();if(text.length>1000)fail('필드 값은 1,000자 이하만 지원합니다.');
+  if(field==='mainWork')text=text.replace(/\s+(외\s*\d+\s*건)$/,'\n$1');
   return text;
 }
 function validatePrivacy(grid,mapping){
@@ -532,7 +550,12 @@ function fillOrg(grid,team,staff,write){
   const slots=orgSlots(grid);if(!slots.length)return 0;
   const byId=new Map(staff.map((item,i)=>[recordKey(item,i),item]));
   const ceo=byId.get(team.ceoId),lead=byId.get(team.leadId)||ceo;
-  const units=(team.divisions||[]).map(unit=>({...unit,record:byId.get(unit.leadId),others:(unit.memberIds||[]).filter(id=>id!==unit.leadId).map(id=>byId.get(id)).filter(Boolean)})).filter(unit=>unit.record);
+  // 사업책임자(PM)는 책임자 칸에만 둔다. 부문 칸은 PM 외 인력으로: 부문 책임자가 PM이면 다음 구성원이 맡고, 구성원이 없으면 그 부문 칸은 비운다.
+  const units=(team.divisions||[]).map(unit=>{
+    const ids=[unit.leadId,...(unit.memberIds||[])].filter((id,i,all)=>id!=null&&all.indexOf(id)===i&&id!==team.leadId&&byId.has(id));
+    const leadId=ids.includes(unit.leadId)?unit.leadId:ids[0];
+    return {...unit,leadId,record:byId.get(leadId),others:ids.filter(id=>id!==leadId).map(id=>byId.get(id))};
+  }).filter(unit=>unit.record);
   const title=p=>[p.position||p.title,p.name].filter(Boolean).join(' ');
   const part=(word,p)=>/성명|이름|명$/.test(word)?p.name:/직위|직급|직책/.test(word)?(p.position||''):/소속|부서/.test(word)?(p.department||p.company||''):/경력/.test(word)?(p.tenureText||''):'';
   const years=x=>{const m=/(\d+)\s*년(?:\s*(\d+)\s*개월)?/.exec(x?.tenureText||'');return m?Number(m[1])+Number(m[2]||0)/12:null;};
@@ -557,7 +580,10 @@ function fillOrg(grid,team,staff,write){
       return pair?(/성명|이름/.test(parts[0])?`${x.name} ${x.position||''}`:`${x.position||''} ${x.name}`).trim():parts.map(w=>part(w,x)).filter(Boolean).join(', ');
     };
     let content,who=p;
-    if(slot.sub)content=people.map(x=>part(slot.sub,x)||'-');
+    if(slot.card){
+      const word=w=>/성명|이름/.test(w)?(slot.card.some(r=>/직위|직책|직급/.test(r.word))?p.name:[p.name,p.position].filter(Boolean).join(' ')):(p.position||'');
+      content=cell=>{dropLineLayout(cell);for(const r of slot.card)setParaText(r.p,`${paraText(r.p).replace(/[:：]?\s*$/,'').trimEnd()} : ${word(r.word)}`.replace(/\s+:/,' :'));return true;};
+    }else if(slot.sub)content=people.map(x=>part(slot.sub,x)||'-');
     else if(slot.list){if(!e.others.length)continue;content=e.others.map(title);who=e.others[0];}
     else if(slot.parts){
       // 첫 자리는 책임자, 다음 자리부터 구성원. 자리가 모자라면 마지막 자리에 '외 N명'을 붙인다.
@@ -678,9 +704,20 @@ const tableUnit=grid=>{const m=/단위\s*[:：]?\s*(백만원|천원|억원|원)
 const columnUnit=(headerText,fallback)=>{const u=amountUnitOf(headerText);return u!=='원'?u:/[(（\[]\s*원\s*[)）\]]/.test(headerText)?'원':fallback;};
 /** '구분' 열에 민간·공공기관 선택지가 적힌 표만 발주처 구분을 채운다. */
 const hasClientChoices=grid=>{const t=grid.flat().map(textOf).join(' ');return /민간/.test(t)&&/공공/.test(t);};
-export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],performance=[],team=null,projectName='',period='',now=new Date()}={}){
+/** 사업책임자(PM)를 부문 책임자·구성원에서 빼고, 책임자가 빠진 부문은 다음 구성원이 맡게 한다(구성원이 없으면 부문 삭제). */
+function cleanTeam(team,staff){
+  if(!team||!Array.isArray(team.divisions))return team;
+  const known=new Set(staff.map((item,i)=>recordKey(item,i)));
+  const divisions=team.divisions.map(unit=>{
+    const ids=[unit.leadId,...(unit.memberIds||[])].filter((id,i,all)=>id!=null&&all.indexOf(id)===i&&id!==team.leadId&&known.has(id));
+    return {...unit,leadId:ids.includes(unit.leadId)?unit.leadId:ids[0],memberIds:ids};
+  }).filter(unit=>unit.leadId!=null);
+  return {...team,divisions};
+}
+export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],performance=[],team:rawTeam=null,projectName='',period='',now=new Date()}={}){
   if(!Array.isArray(staff)||!Array.isArray(performance)||staff.some(item=>!item||typeof item!=='object'||Array.isArray(item))||performance.some(item=>!item||typeof item!=='object'||Array.isArray(item))||staff.length>500||performance.length>500)fail('선택 목록은 종류별 500건 이하여야 합니다.');
   for(const records of [staff,performance]){const ids=records.map(recordKey);if(new Set(ids).size!==ids.length)fail('선택 데이터 ID가 중복되었습니다.');}
+  const team=cleanTeam(rawTeam,staff);
   const archive=readHwpxArchive(input,{fileName}),analysis=analyzeHwpx(input,{fileName});
   const selected=mappings??analysis.tables;
   if(!Array.isArray(selected)||selected.length>HWPX_LIMITS.tables)fail('표 매핑 목록이 올바르지 않습니다.');
@@ -729,16 +766,33 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
     const inner=Number(sz?.getAttribute('width')||0)-Number(margin?.getAttribute('left')||141)-Number(margin?.getAttribute('right')||141);
     if(inner<=0)return;
     for(const p of paragraphsOf(cell)){
-      const text=paraText(p);if(!text||text.length>14)continue;
+      const text=paraText(p);if(!text||text.length>18)continue;
       const runs=descendants(p,'run',true);const id0=runs[0]?.getAttribute('charPrIDRef');if(id0==null||runs.some(run=>run.getAttribute('charPrIDRef')!==id0))continue;
       const h=charHeightOf(id0)||1000,chars=[...text];
       const width=(ratio,spacing,height)=>chars.reduce((sum,ch)=>sum+glyphWidth(ch)*height*ratio/100+height*spacing/100,0);
-      const steps=[[100,0,h],[80,-10,h],[80,-10,Math.round(h*0.9)],[80,-10,800],[75,-10,700]];
+      const steps=[[100,0,h],[80,-10,h],[80,-10,Math.round(h*0.9)],[80,-10,800],[70,-10,800]];
       const pick=steps.find(([r,s,hh])=>hh<=h&&width(r,s,hh)<=inner*0.96)||steps.at(-1);
       if(pick===steps[0]||(pick[2]>h))continue;
       for(const run of runs){const id=run.getAttribute('charPrIDRef');if(id!=null)run.setAttribute('charPrIDRef',variantChar(id,pick[0],pick[1],pick[2]));}
     }
   };
+  // 양쪽 정렬 칸은 글자 사이가 벌어지므로, 이름·학교·실적처럼 줄이 짧은 값은 왼쪽 정렬 문단 모양 복사본을 쓴다.
+  const leftOf=new Map();
+  const leftPara=id=>{
+    if(leftOf.has(id))return leftOf.get(id);let out=id;
+    try{
+      headerDoc??=parseXml(archive.files.get(headerName));
+      const all=descendants(headerDoc,'paraPr'),pr=all.find(n=>n.getAttribute('id')===id),align=pr&&children(pr,'align')[0];
+      if(pr&&align&&/JUSTIFY|DISTRIBUTE/.test(align.getAttribute('horizontal')||'')){
+        const copy=pr.cloneNode(true),next=String(Math.max(...all.map(n=>Number(n.getAttribute('id'))||0))+1);
+        copy.setAttribute('id',next);children(copy,'align')[0].setAttribute('horizontal','LEFT');pr.parentNode.appendChild(copy);
+        pr.parentNode.setAttribute('itemCnt',String(children(pr.parentNode,'paraPr').length));headerChanged=true;out=next;
+      }
+    }catch{out=id;}
+    leftOf.set(id,out);return out;
+  };
+  const LEFT_FIELDS=new Set(['mainWork','capability','education','educationMajorDegree','educationSchool','educationMajor']);
+  const leftAlign=cell=>{if(!headerName)return;for(const p of paragraphsOf(cell)){const id=p.getAttribute('paraPrIDRef');if(id!=null)p.setAttribute('paraPrIDRef',leftPara(id));}};
   const darken=cell=>{if(!headerName)return;for(const run of descendants(cell,'run',true)){const id=run.getAttribute('charPrIDRef');if(id!=null)run.setAttribute('charPrIDRef',blackChar(id));}};
   // 값에 '\n'이 있으면 줄을 나눠 쓴다(예: 날짜 범위를 두 줄로).
   const setValue=(cell,value)=>String(value).includes('\n')?setCellLines(cell,String(value).split('\n')):setCellText(cell,value);
@@ -755,7 +809,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
   const placedStaff=[];
   for(const sectionName of archive.sections){
     const doc=parseXml(archive.files.get(sectionName));let sectionChanged=false;
-    const emitWrite=(cell,field,recordId,kind='staff')=>{darken(cell);fitCell(cell);writes.push({cell,sectionName,field,value:textOf(cell),kind,recordId});report.filledCells++;sectionChanged=true;};
+    const emitWrite=(cell,field,recordId,kind='staff')=>{darken(cell);if(LEFT_FIELDS.has(field))leftAlign(cell);fitCell(cell);writes.push({cell,sectionName,field,value:textOf(cell),kind,recordId});report.filledCells++;sectionChanged=true;};
     const ordered=()=>[...placedStaff,...staff.filter(item=>!placedStaff.includes(item))];
     topTables(doc).forEach((table,index)=>{
       const id=`${sectionName}#${index}`,details=analysis.tables.find(item=>item.id===id);
@@ -789,12 +843,14 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
         mapping=inner;
       }
       if(mapping.kind==='unknown'){report.unfilled.push({tableId:id,reason:'매핑 미지정'});return;}
+      // 사업명 칸이 없는 카드식 '실적' 표(작성 항목 안내표 등)는 실적 표가 아니다.
+      if(mapping.kind==='performance'&&mapping.mode==='pairs'&&!(mapping.pairs||[]).some(pair=>pair.field==='taskName'))return;
       const {forbidden,leak}=validatePrivacy(grid,mapping);
       if(leak){report.unfilled.push({tableId:id,reason:'원본 표에 개인정보로 보이는 값이 있어 채우지 않음'});report.warnings.push('개인정보로 보이는 값(주민번호·전화·이메일 등)이 남아 있는 표는 건너뛰었습니다. 해당 값을 지운 서식을 쓰면 채울 수 있습니다.');return;}
       const records=mapping.kind==='staff'?staff:performance;
       if(!records.length){report.unfilled.push({tableId:id,reason:'선택한 데이터 없음'});return;}
       const unit0=tableUnit(grid),choices=hasClientChoices(grid);
-      const write=(cell,field,item,recordIndex,row,column,headerCell)=>{const value=safeValue(item,field,mapping.kind,recordIndex,{unit:field==='amount'?columnUnit(textOf(headerCell||grid[mapping.headerRow]?.[column]||cell),unit0):undefined});if(setValue(cell,value)){darken(cell);fitCell(cell);if(!value)missing(item,recordIndex,field);writes.push({cell,sectionName,field,value:textOf(cell),kind:mapping.kind,recordId:recordKey(item,recordIndex)});report.filledCells++;sectionChanged=true;return true;}report.unfilled.push({tableId:id,reason:'텍스트를 넣을 문단이 없는 셀'});return false;};
+      const write=(cell,field,item,recordIndex,row,column,headerCell)=>{const value=safeValue(item,field,mapping.kind,recordIndex,{unit:field==='amount'?columnUnit(textOf(headerCell||grid[mapping.headerRow]?.[column]||cell),unit0):undefined});if(setValue(cell,value)){darken(cell);if(LEFT_FIELDS.has(field))leftAlign(cell);fitCell(cell);if(!value)missing(item,recordIndex,field);writes.push({cell,sectionName,field,value:textOf(cell),kind:mapping.kind,recordId:recordKey(item,recordIndex)});report.filledCells++;sectionChanged=true;return true;}report.unfilled.push({tableId:id,reason:'텍스트를 넣을 문단이 없는 셀'});return false;};
       if(mapping.mode==='pairs'){
         let wrote=false;const used=new Set(),logical=cellList(grid);
         const context=pair=>{const cell=grid[pair.row][pair.column];if(logical){const a=addrOf(cell);return logical.filter(o=>o.addr.col<a.col&&o.addr.row<=a.row&&a.row<o.addr.row+o.rowSpan).map(o=>o.text).join(' ');}return grid[pair.row].slice(0,pair.column).map(textOf).join(' ');};

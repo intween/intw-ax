@@ -127,14 +127,26 @@ export function createForms(kit) {
 
   // ───── 서식5 참여인력 이력사항(사람마다 한 쪽) ─────
   const hasLabels = (grid, labels) => { const t = grid.flat().map(c => norm(textOf(c))); return labels.every(l => t.some(x => x === l || x.startsWith(l))); };
-  const isResumeHeader = grid => hasLabels(grid, ['참여구분', '성명', '인력구분', '참여율']);
+  // 개인별 이력 서식: (참여구분·성명·인력구분·참여율) 또는 (성명·소속·직책·연령 + 참여임무·근무경력·자격증·학력 중 둘 이상).
+  const isPersonHeader = grid => {
+    if (grid.length > 6 || !hasLabels(grid, ['성명', '소속', '직책', '연령'])) return false;
+    // 명부의 머리글 줄이 아니라 '라벨 옆이 빈 값 칸'인 양식 꼴이어야 한다.
+    const row = grid.find(r => r.some(c => norm(textOf(c)) === '성명'));
+    const at = row ? row.findIndex(c => norm(textOf(c)) === '성명') : -1;
+    if (at < 0 || !row[at + 1] || norm(textOf(row[at + 1]))) return false;
+    const t = grid.flat().map(c => norm(textOf(c)));
+    return [/참여임무$/, /^해당분야근무경력/, /^자격증/, /^학력/].filter(re => t.some(x => re.test(x))).length >= 2;
+  };
+  const isResumeHeader = grid => hasLabels(grid, ['참여구분', '성명', '인력구분', '참여율']) || isPersonHeader(grid);
   const isCareerTable = grid => grid.length >= 2 && hasLabels(grid, ['담당업무', '발주처', '비고']) && /^경\s*력$|^경력$/.test(norm(textOf(grid[0][0]))) ;
 
   const GRADUATE = /석사|박사|대학원|master|ph\.?d/i;
-  const educationLine = person => {
+  /** '계약체결일 ~ 2027.1.31.' → '계약체결일 ~27.1.31' (연도 두 자리, 끝 점 없음). */
+  const compactPeriod = text => String(text || '').replace(/(\d{4})\.(\d{1,2})\.(\d{1,2})\.?/g, (_, y, m, d) => `${y.slice(2)}.${Number(m)}.${Number(d)}`).replace(/\s*~\s*/g, ' ~ ').replace(/^(계약체결일) ~ /, '$1 ~').trim();
+  const educationLine = (person, withDegree = true) => {
     const school = String(person.educationSchool || '').trim(), major = String(person.educationMajor || '').trim(), degree = String(person.educationDegree || '').trim();
     if (!school) return '';
-    return `${[school, major && `${major} 전공`].filter(Boolean).join(' ')}${degree ? ` (${degree})` : ''}`;
+    return `${[school, major && `${major} 전공`].filter(Boolean).join(' ')}${withDegree && degree ? ` (${degree})` : ''}`;
   };
   const trHeight = tr => Math.max(0, ...children(tr, 'tc').filter(c => rowSpanOf(c) === 1).map(c => attr(sizeOf(c), 'height', 0)));
   function resetTableHeight(table) {
@@ -195,20 +207,28 @@ export function createForms(kit) {
     if (!items) return;
     const labelCell = label => items.find(o => norm(o.text) === norm(label));
     const valueCell = label => { const l = labelCell(label); return l ? items.find(o => o.addr.row === l.addr.row && o.addr.col === l.addr.col + l.colSpan)?.cell : null; };
-    const put = (label, text, field) => { const cell = valueCell(label); if (!cell) return; setCellText(cell, text || ''); emit(cell, field, person.id); if (!text) onMissing?.(person.id, field); };
+    const simple = !labelCell('참여구분');
+    // 값이 없으면 빈 칸으로 두되, 서식이 미리 넣어 둔 빈 괄호 같은 틀은 그대로 둔다.
+    const put = (label, text, field) => {
+      const cell = valueCell(label); if (!cell) return;
+      if (!text && /^[\s()（）\[\]]*$/.test(textOf(cell)) && textOf(cell).trim()) { onMissing?.(person.id, field); return; }
+      setCellText(cell, text || ''); emit(cell, field, person.id); if (!text) onMissing?.(person.id, field);
+    };
+    const putDuty = text => { const l = items.find(o => /참여임무$/.test(norm(o.text))); if (l) put(l.text, text, 'participation'); };
     put('참여구분', person.participation, 'participation');
     put('성명', person.name, 'name');
-    put('소속', person.department || person.company, 'department');
+    put('소속', simple ? person.company || person.department : person.department || person.company, 'department');
     put('직책', person.position, 'position');
-    put('연령', Number.isFinite(person.age) ? `만 ${person.age}세` : '', 'age');
+    put('연령', Number.isFinite(person.age) ? (simple ? `만 ${person.age} 세` : `만 ${person.age}세`) : '', 'age');
+    if (simple) putDuty(person.division || person.role || '');
     put('해당분야근무경력', person.tenureText, 'careerYears');
     put('자격증', Array.isArray(person.certificates) ? person.certificates.join(', ') : person.certificates, 'certificates');
     put('인력구분', '내부직원', 'employmentType');
-    put('사업참여기간', period, 'participationPeriod');
+    put('사업참여기간', simple ? compactPeriod(period) : period, 'participationPeriod');
     put('참여율', `${Number(person.rate) > 0 ? Number(person.rate) : 100}%`, 'rate');
     // 학력: 학사 이하는 대학교 줄, 석·박사는 대학원 줄(학부 정보는 명부에 없어 비운다). 지도교수 줄은 대표·PM의 석·박사에만 둔다.
-    const line = educationLine(person), graduate = GRADUATE.test(String(person.educationDegree || ''));
-    const univ = items.find(o => /대학교/.test(norm(o.text)) && !/대학원/.test(norm(o.text))), grad = items.find(o => /대학원/.test(norm(o.text)));
+    const line = simple ? educationLine(person, false) : educationLine(person), graduate = GRADUATE.test(String(person.educationDegree || ''));
+    const univ = items.find(o => (/대학교/.test(norm(o.text)) || /^대학전공$/.test(norm(o.text))) && !/대학원/.test(norm(o.text))), grad = items.find(o => /대학원/.test(norm(o.text)));
     const write = (item, ...texts) => {
       const ps = paragraphsOf(item.cell);
       texts.forEach((t, i) => { if (ps[i]) setParaText(ps[i], t); });
@@ -242,7 +262,16 @@ export function createForms(kit) {
       const p = projects[i], tcs = children(tr, 'tc');
       if (!p) return;
       const values = [p.name, p.period, p.role, p.client, ''];
-      tcs.forEach(tc => { const v = values[colOf(tc)] ?? ''; setCellText(tc, String(v).slice(0, 80)); emit(tc, 'career', person.id); });
+      tcs.forEach(tc => {
+        let v = String(values[colOf(tc)] ?? '').slice(0, 80);
+        // 기간은 '2021.04 ~ 2022.11'. 칸이 좁아 두 줄이 되면 공백 없이 '2021.04~2022.11'.
+        if (colOf(tc) === 1 && / ~ /.test(v)) {
+          const h = charHeightOf(descendants(tc, 'run', true)[0]?.getAttribute('charPrIDRef')) || 1000, m = children(tc, 'cellMargin')[0];
+          const inner = attr(sizeOf(tc), 'width', 8000) - attr(m, 'left', 141) - attr(m, 'right', 141);
+          if ([...v].reduce((sum, ch) => sum + (ch === '.' ? 0.3 : ch === ' ' ? 0.35 : 0.55) * h * 0.78, 0) > inner * 0.96) v = v.replace(/ ~ /g, '~');
+        }
+        setCellText(tc, v); emit(tc, 'career', person.id);
+      });
       fitRow(table, tr, 2400);
       used += trHeight(tr); filled++;
     });

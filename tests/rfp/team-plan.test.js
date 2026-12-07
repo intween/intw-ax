@@ -58,7 +58,7 @@ test("form 13 style table: all eight headers map and every person gets a row, PM
   const out = fillHwpx(bytes, { staff: applyTeamPlan(staff, plan, { now: NOW }), performance: perf, team: plan });
   const got = rows(analyzeHwpx(out.bytes).tables[0]);
   assert.deepEqual(got[1], ["전담", "(주)인트윈", "합성나", "실장", "총괄(PM)", "합성 축제 운영", "7년 7개월", ""]);
-  assert.deepEqual(got[2].slice(2), ["합성가", "대표이사", "사업 자문", "합성 축제 운영 외 1건", "10년 9개월", "경영(석사)"]);
+  assert.deepEqual(got[2].slice(2), ["합성가", "대표이사", "사업 자문", "합성 축제 운영외 1건", "10년 9개월", "경영(석사)"]);
   assert.equal(got[4][0], "참여");
   assert.deepEqual(got[5], Array(8).fill(""));
   assert.deepEqual(out.report.verification.missingStaffIds, []);

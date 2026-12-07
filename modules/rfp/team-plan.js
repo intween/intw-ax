@@ -17,12 +17,12 @@ const UNITS = [
   [/기획|전략|사업|운영|컨설팅|교육|행사/, '운영', '기획·운영'],
 ];
 const unitOf = person => UNITS.find(([re]) => re.test(`${person.department || ''} ${person.position || ''}`)) || [null, '운영', '사업 운영'];
-/** 서식 칸이 좁으므로 실적은 1건(앞의 연도 빼고 22자 이내)과 '외 N건'으로 줄인다. */
+/** 서식 칸이 좁으므로 실적은 1건(앞의 연도 빼고 14자 이내)과 '외 N건'으로 줄인다. */
 export function shortWorks(list) {
   const items = list.filter(Boolean);
   if (!items.length) return '';
   const title = items[0].replace(/^\s*(?:20|19)\d{2}\s*(?:년도|년)?\s*/, '').trim() || items[0];
-  const first = title.length > 22 ? `${title.slice(0, 21)}…` : title;
+  const first = title.length > 14 ? `${title.slice(0, 13)}…` : title;
   return items.length > 1 ? `${first} 외 ${items.length - 1}건` : first;
 }
 
@@ -165,8 +165,12 @@ export function sanitizeTeamPlan(raw, staff) {
     if (!ids.has(key) || !m || typeof m !== 'object') continue;
     members[key] = { role: text(m.role, 40), assignment: ['전담', '참여'].includes(m.assignment) ? m.assignment : '', mainWork: text(m.mainWork, 200), capability: text(m.capability, 200), rate: Math.min(100, Math.max(1, Math.round(Number(m.rate)) || 100)) };
   }
-  const divisions = (Array.isArray(raw.divisions) ? raw.divisions : []).slice(0, 8).map(d => ({
-    name: text(d?.name, 30), leadId: id(d?.leadId), memberIds: (Array.isArray(d?.memberIds) ? d.memberIds : []).filter(v => ids.has(v)).slice(0, 20),
-  })).filter(d => d.name && d.leadId);
-  return { source: raw.source === 'ai' ? 'ai' : 'rule', topic: text(raw.topic, 200), ceoId: id(raw.ceoId), leadId: id(raw.leadId), divisions, members, notes: (Array.isArray(raw.notes) ? raw.notes : []).map(n => text(n, 200)).filter(Boolean).slice(0, 5) };
+  const leadId = id(raw.leadId);
+  // 사업책임자(PM)는 부문 구성원·책임자에 중복해 넣지 않는다. 부문 책임자가 PM이면 다음 구성원이 맡는다.
+  const divisions = (Array.isArray(raw.divisions) ? raw.divisions : []).slice(0, 8).map(d => {
+    const list = [d?.leadId, ...(Array.isArray(d?.memberIds) ? d.memberIds : [])].filter((v, i, all) => ids.has(v) && v !== leadId && all.indexOf(v) === i).slice(0, 20);
+    const lead = list.includes(d?.leadId) ? d.leadId : list[0];
+    return { name: text(d?.name, 30), leadId: lead || null, memberIds: list };
+  }).filter(d => d.name && d.leadId);
+  return { source: raw.source === 'ai' ? 'ai' : 'rule', topic: text(raw.topic, 200), ceoId: id(raw.ceoId), leadId, divisions, members, notes: (Array.isArray(raw.notes) ? raw.notes : []).map(n => text(n, 200)).filter(Boolean).slice(0, 5) };
 }
