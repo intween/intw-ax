@@ -52,8 +52,8 @@ test("spaced '책 임 자 :' / '참여인력 : -' lines under 분야 boxes, PM b
   const t = texts(out.bytes)[0];
   assert.equal(t[1][0], "실장 합성실장");
   assert.ok(t[2].every(x => / 분야$/.test(x) && !/○/.test(x)), t[2].join("|"));
-  assert.ok(t[3].every(x => /책 임 자 : \S+ 합성/.test(x)), t[3].join("|"));
-  assert.ok(t[3].some(x => /참여인력 : \S+ 합성/.test(x)), "구성원이 있는 부문은 참여인력도 적는다");
+  assert.ok(t[3].every(x => /책 임 자: 합성\S+ \S+/.test(x)), t[3].join("|"));
+  assert.ok(t[3].some(x => /참여인력: 합성\S+ \S+/.test(x)), "구성원이 있는 부문은 참여인력도 적는다");
 });
 
 test("member placeholders under a named 분야 box: lead, then members, then 'N명' total", () => {

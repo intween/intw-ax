@@ -214,6 +214,8 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
     setTemplate(doc);
     const result = await call('analyze', prepareForm(await serverCopy(doc)), progress, { eta: 10 });
     setAnalysis(result);
+    // 사업명 칸이 비어 있으면 문서에서 읽은 사업명을 넣어 둔다(추천·채우기가 이 이름을 쓴다).
+    if (result.projectName && result.projectName.length >= 6) setTitle(current => current.trim() ? current : result.projectName);
     remember({ source, template: doc, analysis: result });
     // 처음 연 문서는 작업함에 둔다(HWP면 변환본). 예시·작업함에서 가져온 문서는 이미 저장소에 있다.
     if (!['sample', 'work'].includes(source.origin)) saver.save({ kind: 'rfp', data: doc, name: doc.name, note: doc !== source ? `원본 ${source.name}에서 변환` : '서식 채우기에서 연 문서' });

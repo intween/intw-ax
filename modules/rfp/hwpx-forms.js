@@ -7,7 +7,7 @@ const EXAMPLE = /△|○{2,}|0{4}\.0{2}\.0{2}|(?:^|[^\d,.])0{3,}(?:[,.]0{3})*(?!
 export const isExampleText = text => EXAMPLE.test(String(text ?? ''));
 
 export function createForms(kit) {
-  const { children, descendants, textOf, setCellText, setParaText, cellList, gridFor, cloneRows, dropLineLayout, paragraphsOf, normalizeLabel, charHeightOf } = kit;
+  const { children, descendants, textOf, setCellText, setCellLines, setParaText, cellList, gridFor, cloneRows, dropLineLayout, paragraphsOf, normalizeLabel, charHeightOf } = kit;
   const attr = (node, name, fallback = 0) => Number(node?.getAttribute?.(name) ?? fallback) || fallback;
   const sizeOf = cell => children(cell, 'cellSz')[0];
   const rowSpanOf = cell => Number(children(cell, 'cellSpan')[0]?.getAttribute('rowSpan') || 1);
@@ -142,7 +142,8 @@ export function createForms(kit) {
 
   const GRADUATE = /석사|박사|대학원|master|ph\.?d/i;
   /** '계약체결일 ~ 2027.1.31.' → '계약체결일 ~27.1.31' (연도 두 자리, 끝 점 없음). */
-  const compactPeriod = text => String(text || '').replace(/(\d{4})\.(\d{1,2})\.(\d{1,2})\.?/g, (_, y, m, d) => `${y.slice(2)}.${Number(m)}.${Number(d)}`).replace(/\s*~\s*/g, ' ~ ').replace(/^(계약체결일) ~ /, '$1 ~').trim();
+  /** '계약체결일 ~ 2027.1.31.' → ['계약체결일 ~', '2027.1.31.'], '2027.1.1. ~ 2027.12.31.' → ['2027.1.1.~', '2027.12.31.'] (두 줄, 연도 4자리). */
+  const periodLines = text => { const t = String(text || '').trim(); const m = /^(.*?)\s*~\s*(.+)$/.exec(t); return m ? [`${m[1]}${/^계약체결일$/.test(m[1]) ? ' ~' : '~'}`, m[2]] : t ? [t] : []; };
   const educationLine = (person, withDegree = true) => {
     const school = String(person.educationSchool || '').trim(), major = String(person.educationMajor || '').trim(), degree = String(person.educationDegree || '').trim();
     if (!school) return '';
@@ -224,7 +225,10 @@ export function createForms(kit) {
     put('해당분야근무경력', person.tenureText, 'careerYears');
     put('자격증', Array.isArray(person.certificates) ? person.certificates.join(', ') : person.certificates, 'certificates');
     put('인력구분', '내부직원', 'employmentType');
-    put('사업참여기간', simple ? compactPeriod(period) : period, 'participationPeriod');
+    if (simple) {
+      const cell = valueCell('사업참여기간'), lines = periodLines(period);
+      if (cell && lines.length) { setCellLines(cell, lines); emit(cell, 'participationPeriod', person.id); } else put('사업참여기간', '', 'participationPeriod');
+    } else put('사업참여기간', period, 'participationPeriod');
     put('참여율', `${Number(person.rate) > 0 ? Number(person.rate) : 100}%`, 'rate');
     // 학력: 학사 이하는 대학교 줄, 석·박사는 대학원 줄(학부 정보는 명부에 없어 비운다). 지도교수 줄은 대표·PM의 석·박사에만 둔다.
     const line = simple ? educationLine(person, false) : educationLine(person), graduate = GRADUATE.test(String(person.educationDegree || ''));
@@ -270,7 +274,7 @@ export function createForms(kit) {
           const inner = attr(sizeOf(tc), 'width', 8000) - attr(m, 'left', 141) - attr(m, 'right', 141);
           if ([...v].reduce((sum, ch) => sum + (ch === '.' ? 0.3 : ch === ' ' ? 0.35 : 0.55) * h * 0.78, 0) > inner * 0.96) v = v.replace(/ ~ /g, '~');
         }
-        setCellText(tc, v); emit(tc, 'career', person.id);
+        setCellText(tc, v); emit(tc, colOf(tc) === 1 ? 'careerPeriod' : 'career', person.id);
       });
       fitRow(table, tr, 2400);
       used += trHeight(tr); filled++;
@@ -287,5 +291,40 @@ export function createForms(kit) {
     if (!projects.length) onMissing?.(person.id, 'career');
     return { filled, used };
   }
-  return { fitRow, removeRows, estimateHeight, isConsentTable, fillConsent, isResumeHeader, isCareerTable, fillResumes, norm, rowSpanOf };
+  // ───── 별지 2호 제안 개요 · 별지 3호 참여업체 일반현황 ─────
+  const itemAt = (items, row, col) => items.find(o => o.addr.row <= row && row < o.addr.row + o.rowSpan && o.addr.col <= col && col < o.addr.col + o.colSpan);
+  const valueRight = (items, label) => itemAt(items, label.addr.row, label.addr.col + label.colSpan);
+  const labelOf = (items, re) => items.find(o => re.test(norm(o.text)));
+  const isOverviewTable = grid => { const t = grid.flat().map(c => norm(textOf(c))); return t.some(x => x === '사업기간') && t.some(x => /^총참여자/.test(x)) && t.some(x => /년월일부터/.test(x)); };
+  /** 사업기간 틀('  년  월  일부터  년  월  일까지')에 날짜를, 총 참여자 '내 부 :  명'에 인원을 넣는다. period: '2027.1.1. ~ 2027.12.31.' 또는 '계약체결일 ~ 2027.1.31.' */
+  function fillOverview(table, { period, internal, done }) {
+    const items = cellList(gridFor(table)); if (!items) return 0;
+    let n = 0;
+    const dates = [...String(period || '').matchAll(/(\d{4})\.(\d{1,2})\.(\d{1,2})/g)].map(m => `${m[1]}년 ${Number(m[2])}월 ${Number(m[3])}일`);
+    const start = /^\s*계약\s*체결일/.test(period || '') ? '계약체결일' : dates.length > 1 ? dates[0] : '';
+    const end = dates.length > 1 ? dates.at(-1) : dates[0] || '';
+    const slot = items.find(o => /년월일부터/.test(norm(o.text)));
+    if (slot && end && start) { setCellText(slot.cell, `${start}${start === '계약체결일' ? '부터' : '부터'} ${end}까지`.replace('년 월 일', '')); done(slot.cell, 'participationPeriod'); n++; }
+    const total = items.find(o => /^총참여자/.test(norm(o.text))), box = total && valueRight(items, total);
+    if (box && internal > 0) {
+      for (const p of descendants(box.cell, 'p', true)) if (/^내\s*부/.test(paraText(p).trim())) { setParaText(p, `내 부 : ${internal}명`); done(box.cell, 'name'); n++; break; }
+    }
+    return n;
+  }
+  const isGeneralTable = grid => { const t = grid.flat().map(c => norm(textOf(c))); return ['업체명', '대표자', '인력현황'].every(l => t.some(x => x === l || x.startsWith(l))) && t.some(x => /^설립년도/.test(x)); };
+  /** 업체명·대표자·인력현황, 연도별 주요 수주실적(그해 대표 2~3건). 설립년도·재무는 데이터가 없어 비워 두고 onMissing으로 알린다. */
+  function fillGeneral(table, { company, ceo, headcount, byYear, onMissing, done }) {
+    const items = cellList(gridFor(table)); if (!items) return 0;
+    let n = 0;
+    const put = (re, text) => { const l = labelOf(items, re), v = l && valueRight(items, l); if (!v || !text) return; setCellText(v.cell, text); done(v.cell, 'name'); n++; };
+    put(/^업체명/, company); put(/^대표자/, ceo); put(/^인력현황/, headcount ? `재직 ${headcount}명` : '');
+    for (const y of items.filter(o => /^20\d\d$/.test(norm(o.text)) && o.addr.col > 0)) {
+      const list = byYear?.[norm(y.text)] || [], v = valueRight(items, y);
+      if (!v || !list.length || !/수주실적/.test(norm(items.filter(o => o.addr.col < y.addr.col && o.addr.row <= y.addr.row && y.addr.row < o.addr.row + o.rowSpan).map(o => o.text).join('')) + norm(items.filter(o => o.addr.col === 0 && o.addr.row <= y.addr.row && y.addr.row < o.addr.row + o.rowSpan).map(o => o.text).join('')))) continue;
+      setCellLines(v.cell, list.slice(0, 3)); done(v.cell, 'name'); n++;
+    }
+    onMissing?.('company', 'founded'); onMissing?.('company', 'finance');
+    return n;
+  }
+  return { isOverviewTable, fillOverview, isGeneralTable, fillGeneral, fitRow, removeRows, estimateHeight, isConsentTable, fillConsent, isResumeHeader, isCareerTable, fillResumes, norm, rowSpanOf };
 }
