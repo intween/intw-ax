@@ -313,17 +313,22 @@ export function createForms(kit) {
   }
   const isGeneralTable = grid => { const t = grid.flat().map(c => norm(textOf(c))); return ['업체명', '대표자', '인력현황'].every(l => t.some(x => x === l || x.startsWith(l))) && t.some(x => /^설립년도/.test(x)); };
   /** 업체명·대표자·인력현황, 연도별 주요 수주실적(그해 대표 2~3건). 설립년도·재무는 데이터가 없어 비워 두고 onMissing으로 알린다. */
-  function fillGeneral(table, { company, ceo, headcount, byYear, onMissing, done }) {
+  function fillGeneral(table, { company, ceo, headcount, byYear, onMissing, onWrote, done }) {
     const items = cellList(gridFor(table)); if (!items) return 0;
     let n = 0;
-    const put = (re, text) => { const l = labelOf(items, re), v = l && valueRight(items, l); if (!v || !text || norm(v.text)) return; setCellText(v.cell, text); done(v.cell, 'name'); n++; };
-    put(/^업체명/, company); put(/^대표자/, ceo); put(/^인력현황/, headcount ? `재직 ${headcount}명` : '');
+    const put = (re, text, key) => { const l = labelOf(items, re), v = l && valueRight(items, l); if (!v || !text || norm(v.text)) return; setCellText(v.cell, text); done(v.cell, 'name'); n++; onWrote?.(key); };
+    put(/^업체명/, company, 'company'); put(/^대표자/, ceo, 'ceo'); put(/^인력현황/, headcount ? `재직 ${headcount}명` : '', 'headcount');
     for (const y of items.filter(o => /^20\d\d$/.test(norm(o.text)) && o.addr.col > 0)) {
       const list = byYear?.[norm(y.text)] || [], v = valueRight(items, y);
-      if (!v || !list.length || !/수주실적/.test(norm(items.filter(o => o.addr.col < y.addr.col && o.addr.row <= y.addr.row && y.addr.row < o.addr.row + o.rowSpan).map(o => o.text).join('')) + norm(items.filter(o => o.addr.col === 0 && o.addr.row <= y.addr.row && y.addr.row < o.addr.row + o.rowSpan).map(o => o.text).join('')))) continue;
+      if (!v || !list.length || norm(v.text) || !/수주실적/.test(norm(items.filter(o => o.addr.col === 0 && o.addr.row <= y.addr.row && y.addr.row < o.addr.row + o.rowSpan).map(o => o.text).join('')))) continue;
       setCellLines(v.cell, list.slice(0, 3)); done(v.cell, 'name'); n++;
     }
-    onMissing?.('company', 'founded'); onMissing?.('company', 'finance');
+    // 설립년도(라벨 아래 줄)·재무 칸이 비어 있을 때만 "확인할 것"으로 알린다.
+    const founded = labelOf(items, /^설립년도/);
+    const below = founded ? items.filter(o => o.addr.row === founded.addr.row + founded.rowSpan && o.addr.col > 0) : [];
+    if (!below.length || below.some(o => !norm(o.text))) onMissing?.('company', 'founded');
+    const finance = items.filter(o => /^20\d\d$/.test(norm(o.text)) && o.addr.col > 0 && !/수주실적/.test(norm(items.filter(x => x.addr.col === 0 && x.addr.row <= o.addr.row && o.addr.row < x.addr.row + x.rowSpan).map(x => x.text).join(''))));
+    if (!finance.length || finance.some(o => { const v = valueRight(items, o); return v && !norm(v.text); })) onMissing?.('company', 'finance');
     return n;
   }
   return { isOverviewTable, fillOverview, isGeneralTable, fillGeneral, fitRow, removeRows, estimateHeight, isConsentTable, fillConsent, isResumeHeader, isCareerTable, fillResumes, norm, rowSpanOf };

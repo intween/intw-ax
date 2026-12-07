@@ -780,7 +780,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       const all=descendants(headerDoc,'charPr'),pr=all.find(n=>n.getAttribute('id')===id);
       if(pr&&!dark(pr.getAttribute('textColor'))){
         const copy=pr.cloneNode(true),next=String(Math.max(...all.map(n=>Number(n.getAttribute('id'))||0))+1);
-        copy.setAttribute('id',next);charHeights.set(String(next),Number(pr.getAttribute('height'))||0);copy.setAttribute('textColor','#000000');pr.parentNode.appendChild(copy);
+        charHeightOf(id);copy.setAttribute('id',next);charHeights.set(String(next),Number(pr.getAttribute('height'))||0);copy.setAttribute('textColor','#000000');pr.parentNode.appendChild(copy);
         pr.parentNode.setAttribute('itemCnt',String(children(pr.parentNode,'charPr').length));headerChanged=true;out=next;
       }
     }catch{out=id;}
@@ -795,7 +795,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       const all=descendants(headerDoc,'charPr'),pr=all.find(n=>n.getAttribute('id')===id);
       if(pr){
         const copy=pr.cloneNode(true),next=String(Math.max(...all.map(n=>Number(n.getAttribute('id'))||0))+1);
-        copy.setAttribute('id',next);copy.setAttribute('height',String(height));charHeights.set(next,height);
+        charHeightOf(id);copy.setAttribute('id',next);copy.setAttribute('height',String(height));charHeights.set(next,height);
         for(const [tag,value] of [['ratio',ratio],['spacing',spacing]])for(const node of children(copy,tag))for(const a of Array.from(node.attributes))node.setAttribute(a.name,String(value));
         pr.parentNode.appendChild(copy);pr.parentNode.setAttribute('itemCnt',String(children(pr.parentNode,'charPr').length));headerChanged=true;out=next;
       }
@@ -819,7 +819,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
     freeGroups.clear();
   };
   const fitCell=(cell,field)=>{
-    if(!headerName||(field&&!SHRINK_FIELDS.has(field)&&!FREE_FIELDS.has(field)))return;
+    if(!headerName||field==='career')return;
     const sz=children(cell,'cellSz')[0],margin=children(cell,'cellMargin')[0];
     const inner=Number(sz?.getAttribute('width')||0)-Number(margin?.getAttribute('left')||141)-Number(margin?.getAttribute('right')||141);
     if(inner<=0)return;
@@ -881,10 +881,10 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
   // 채우지 못한 값(빈칸으로 둔 것)은 화면의 '확인할 것' 목록으로 알린다. 칸에는 아무 글도 넣지 않는다.
   const missingList=[];
   const missing=(item,index,field)=>{if(['_index','remark','division','clientType','status','assignment','nature'].includes(field))return;missingList.push({id:recordKey(item,index),field});};
-  const charHeights=new Map();
+  const charHeights=new Map();let heightsLoaded=false;
   const charHeightOf=id=>{
     if(!headerName)return 0;
-    try{headerDoc??=parseXml(archive.files.get(headerName));if(!charHeights.size)for(const pr of descendants(headerDoc,'charPr'))charHeights.set(pr.getAttribute('id'),Number(pr.getAttribute('height'))||0);}catch{return 0;}
+    try{headerDoc??=parseXml(archive.files.get(headerName));if(!heightsLoaded){heightsLoaded=true;for(const pr of descendants(headerDoc,'charPr')){const k=pr.getAttribute('id');if(!charHeights.has(k))charHeights.set(k,Number(pr.getAttribute('height'))||0);}}}catch{return 0;}
     return charHeights.get(String(id))||0;
   };
   const forms=createForms({children,descendants,textOf,setCellText,setCellLines,setParaText,cellList,gridFor,cloneRows,dropLineLayout,paragraphsOf,normalizeLabel,charHeightOf});
@@ -911,8 +911,10 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       if(forms.isGeneralTable(grid)){
         const byYear={};for(const r of performance){const y=String(r.year||'').replace(/\D/g,'').slice(0,4);if(y&&r.taskName)(byYear[y]??=[]).push(String(r.taskName).replace(/^\s*(?:19|20)\d{2}\s*(?:년도|년)?\s*/,'').trim());}
         const ceo=staff.find(p=>/대표이사/.test(p.position||''))||staff.find(p=>/대표/.test(p.position||''));
-        if(!ceo)missingList.push({id:'company',field:'ceo'});report.warnings.push(`별지 3호 인력현황은 선택한 인력 ${staff.length}명으로 적었습니다. 회사 전체 재직 인원이 맞는지 확인하세요.`);
-        forms.fillGeneral(table,{company:staff.find(p=>p.company)?.company||'',ceo:ceo?.name||'',headcount:staff.length,byYear,onMissing:(pid,field)=>missingList.push({id:pid,field}),done:doneStyle});
+        const wrote=new Set();
+        forms.fillGeneral(table,{onWrote:key=>wrote.add(key),company:staff.find(p=>p.company)?.company||'',ceo:ceo?.name||'',headcount:staff.length,byYear,onMissing:(pid,field)=>missingList.push({id:pid,field}),done:doneStyle});
+        if(!ceo)missingList.push({id:'company',field:'ceo'});
+        if(wrote.has('headcount')&&!report.warnings.some(w=>/별지 3호 인력현황/.test(w)))report.warnings.push(`별지 3호 인력현황은 선택한 인력 ${staff.length}명으로 적었습니다. 회사 전체 재직 인원이 맞는지 확인하세요.`);
         return;
       }
       if(forms.isResumeHeader(grid)||forms.isCareerTable(grid))return;

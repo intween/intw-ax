@@ -219,6 +219,9 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
       // 사람이 쓴 이름은 그대로 두고, 이전 문서에서 자동으로 넣은 이름이거나 비어 있으면 새 문서의 사업명으로 바꾼다.
       const previousAuto = autoTitle.current; autoTitle.current = result.projectName;
       setTitle(current => !current.trim() || current === previousAuto ? result.projectName : current);
+    } else {
+      const previousAuto = autoTitle.current; autoTitle.current = '';
+      if (previousAuto) setTitle(current => current === previousAuto ? '' : current);
     }
     remember({ source, template: doc, analysis: result });
     // 처음 연 문서는 작업함에 둔다(HWP면 변환본). 예시·작업함에서 가져온 문서는 이미 저장소에 있다.

@@ -341,3 +341,15 @@ test("ROUND 6 B: 조직도 부문 칸은 '책임자: 이름 직위'/'담당자: 
   assert.equal(t[1][1], "", "쓰지 않는 부문 머리글은 비움"); assert.equal(t[2][1], "", "쓰지 않는 부문의 책임자/담당자 라벨도 비움");
   assert.equal(t[1][0], "운영 부문");
 });
+
+test("ROUND 6 리뷰: 같은 열 글자 크기 통일은 예시(파란) 칸과 이미 검은 칸의 높이를 정확히 읽는다", () => {
+  const header = HEADER.replace("</hh:charProperties>", '<hh:charPr id="20" height="1000" textColor="#000000"/><hh:charPr id="21" height="900" textColor="#0000FF"/></hh:charProperties>');
+  const rows = [[["사업명", 0, 0], ["발주처", 1, 0]], [["", 0, 1, 1, 1, 21, 2400], ["", 1, 1, 1, 1, 21, 2400]], [["", 0, 2, 1, 1, 20, 2400], ["", 1, 2, 1, 1, 20, 2400]]];
+  const bytes = archive([tbl(rows, { id: "994", cols: 2, width: 40000 })], { "Contents/header.xml": strToU8(header) });
+  const out = fillHwpx(bytes, { performance: [{ id: "a", taskName: "합성 행사 가", issuer: "재단", year: "2024" }, { id: "b", taskName: "합성 행사 나", issuer: "재단", year: "2024" }], now: NOW });
+  const sec = sectionXml(out.bytes), head = headerXml(out.bytes);
+  const heightOf = id => Number(new RegExp(`<hh:charPr id="${id}"[^>]*height="(\\d+)"`).exec(head)?.[1] || new RegExp(`<hh:charPr id="${id}" height="(\\d+)"`).exec(head)?.[1]);
+  const ids = [...sec.matchAll(/charPrIDRef="(\d+)"><hp:t>합성 행사/g)].map(m => m[1]);
+  assert.equal(ids.length, 2);
+  assert.deepEqual(ids.map(heightOf), [1000, 1000], "두 행 모두 열의 가장 큰 크기 1000");
+});

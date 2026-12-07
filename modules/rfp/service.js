@@ -41,8 +41,8 @@ export function projectNameOf(text, name = '') {
   for (const [i, l] of lines.entries()) {
     if (!/^사\s*업\s*명/.test(l)) continue;
     const rest = clean(l.replace(/^사\s*업\s*명\s*[:：]?\s*/, '').replace(/\s*주\s*관\s*기\s*관.*$/, ''));
-    if (rest.length >= 6 && !/^(?:칭|기간|금액|비|내용|명)/.test(rest) && !/(?:\.{3,}|…)\s*\d*$|(?:입니다|한다|된다|있다)\.?$/.test(rest)) return rest.slice(0, 150);
-    if (squash(l) === '사업명' && lines[i + 1] && clean(lines[i + 1]).length >= 4) return clean(lines[i + 1]).slice(0, 150);
+    if (rest.length >= 6 && !/^(?:칭|기간|금액|비|내용|명|및|등|은|는|이|가|을|를|의)(?:\s|$)|^(?:칭|기간|금액|비|내용|명)/.test(rest) && !/(?:\.{3,}|…)\s*\d*$|(?:입니다|한다|된다|있다)\.?$/.test(rest)) return rest.slice(0, 150);
+    if (squash(l).replace(/[:：]/g, '') === '사업명' && lines[i + 1] && clean(lines[i + 1]).length >= 4) return clean(lines[i + 1]).slice(0, 150);
   }
   // 따옴표 인용: 사업·용역·행사처럼 사업 이름다운 것 중 가장 자주 나온 것(규정·법령 이름은 제외).
   const quotes = lines.flatMap(l => [...l.matchAll(/[「『]([^」』]{6,120})[」』]/g)].map(m => clean(m[1]))).filter(q => /용역|사업|행사|운영|대행/.test(q) && !/규정|법률|시행령|지침|조례|고시|훈령|규칙/.test(q));
@@ -116,7 +116,7 @@ export const actions = {
     const analysis = analyzeHwpx(bytes, { fileName: name });
     const requirements = extractSubmissionRequirements(bytes, { fileName: name });
     const { text } = await extractText(name, bytes);
-    return { analysis, requirements, projectName: projectNameOf(text, name), recommendationText: text.slice(0, 10000), aiPlan: aiPlanEnabled(), evaluation: parseEvaluation(text) };
+    return { analysis, requirements, projectName: projectNameOf(text, ''), recommendationText: text.slice(0, 10000), aiPlan: aiPlanEnabled(), evaluation: parseEvaluation(text) };
   },
   async fill(form, { staff, performance, pool = [], notes = null }) {
     const { name, bytes } = await fileBytes(form, 'file');
