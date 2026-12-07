@@ -5,7 +5,7 @@ import { convertLegacyHwp } from '../../modules/rfp/browser-convert';
 import { hwpxToPdf } from '../../modules/rfp/browser-pdf';
 import { suggestedSelection } from '../../modules/rfp/form-suggestions';
 import { useDisplay } from '../../lib/use-display';
-import { restoreBinaries, SERVER_LIMIT, serverCopy } from '../../modules/rfp/skeleton';
+import { needsSkeleton, restoreBinaries, serverCopy } from '../../modules/rfp/skeleton';
 import { excludeReason } from '../../modules/rfp/recommend';
 import { EvalPanel } from './Evaluation';
 import { OrgEditor } from './OrgEditor';
@@ -204,10 +204,10 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
     Object.entries(extra).forEach(([key, value]) => form.set(key, value));
     return form;
   };
-  // 4MB가 넘는 문서는 그림을 뺀 뼈대만 서버로 보내고, 받은 결과에 이 브라우저가 그림을 다시 넣는다.
+  // 1MB가 넘는 HWPX는 그림을 뺀 뼈대만 서버로 보내고, 받은 결과에 이 브라우저가 그림을 다시 넣는다.
   const withPictures = async (b64) => {
     const filled = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-    return template.size <= SERVER_LIMIT ? filled : restoreBinaries(filled, new Uint8Array(await template.arrayBuffer()));
+    return !needsSkeleton(template) ? filled : restoreBinaries(filled, new Uint8Array(await template.arrayBuffer()));
   };
   const open = () => setup.run(async progress => {
     const doc = /\.hwp$/i.test(source.name) ? await convertLegacyHwp(source, progress) : source;

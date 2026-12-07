@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { convertLegacyHwp } from '../../modules/rfp/browser-convert';
 import { hwpxToPdf } from '../../modules/rfp/browser-pdf';
-import { restoreBinaries, serverCopy, stripBinaries } from '../../modules/rfp/skeleton';
+import { needsSkeleton, restoreBinaries, serverCopy, stripBinaries } from '../../modules/rfp/skeleton';
 import { call, download, FileDrop, Help, Status, useTask } from './RfpClient';
 import { useSaver, WorkBar } from './Works';
 
@@ -122,7 +122,7 @@ export function PlanTab({ handoff, onContinue }) {
     // 2) 제안요청서 글 뽑기(선택).
     let rfpText = '';
     if (rfp) {
-      const source = rfp.size > 4 * 1024 * 1024 - 200_000 ? await serverCopy(await asHwpx(rfp, progress)) : rfp;
+      const source = rfp.size > 4 * 1024 * 1024 - 200_000 || needsSkeleton(rfp) ? await serverCopy(await asHwpx(rfp, progress)) : rfp;
       const form = new FormData(); form.set('file', source);
       rfpText = (await call('text', form, progress, { eta: 5 })).text || '';
       if (rfpText.trim().length < 50) throw new Error('제안요청서에서 글을 거의 읽지 못했습니다. 스캔 PDF라면 HWP·HWPX로 올려 주세요.');
