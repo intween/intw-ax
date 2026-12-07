@@ -116,7 +116,7 @@ export function PlanTab({ handoff, onContinue }) {
     const doc = await asHwpx(template, progress);
     progress({ phase: '양식에서 그림을 떼어 두는 중', pct: null });
     const original = new Uint8Array(await doc.arrayBuffer());
-    const { bytes: skeletonBytes, removed } = stripBinaries(original);
+    const { bytes: skeletonBytes, removed, count } = stripBinaries(original);
     const skeleton = new File([skeletonBytes], doc.name.replace(/\.hwp$/i, '.hwpx'), { type: 'application/hwp+zip' });
     if (skeleton.size > 4 * 1024 * 1024 - 200_000) throw new Error('그림을 빼도 양식 본문이 4MB를 넘습니다. 문서를 나눠 주세요.');
     // 2) 제안요청서 글 뽑기(선택).
@@ -152,7 +152,7 @@ export function PlanTab({ handoff, onContinue }) {
     applyForm.set('file', skeleton); applyForm.set('replacements', JSON.stringify(replacements)); applyForm.set('title', topic.trim());
     const out = await call('plan-apply', applyForm, progress, { eta: 5 });
     progress({ phase: '그림을 다시 넣는 중', pct: null });
-    const finished = removed ? restoreBinaries(fromBase64(out.dataBase64), original) : fromBase64(out.dataBase64);
+    const finished = count ? restoreBinaries(fromBase64(out.dataBase64), original) : fromBase64(out.dataBase64);
     download(new Blob([finished], { type: 'application/hwp+zip' }), out.fileName);
     saver.save({ kind: 'plan', data: finished, name: out.fileName, note: [MODE_LABEL[mode], topic.trim() && `주제 ${topic.trim()}`, `양식 ${template.name}`, rfp && `제안요청서 ${rfp.name}`].filter(Boolean).join(' · ') });
     return { ...out, bytes: finished, failed, chunks: chunks.length, notes: [...new Set(written.flatMap(w => w.notes || []))].slice(0, 12) };

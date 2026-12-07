@@ -188,3 +188,9 @@ with zipfile.ZipFile(dst, 'w') as zout:
 - ZIP 폭탄 방어 유지: XML 등 본문은 항목 12MB·압축 200배, 전체 160MB, 항목 수 1024, CRC·크기 일치.
 - 메시지(예): "그림 파일이 너무 커서(항목: BinData/image3.bmp, 해제 60MB) 처리할 수 없습니다. 한글에서 그림을 압축하거나 줄여 다시 저장한 뒤 올려 주세요." / "문서 전체를 풀면 180MB로, 처리 한도(160MB)를 넘습니다(마지막 항목: …)…" / "문서 본문(항목: …)이 비정상적으로 커서(크기·압축 비율 제한 초과) 처리할 수 없습니다…".
 - 테스트: `tests/rfp/round4.test.js` ROUND 5 두 건(확장자·미리보기·거부 메시지·OLE, 뼈대 떼기/되돌리기). `test:rfp` 108, `test:portal` 38, 빌드 OK.
+
+### ROUND 5 리뷰 반영
+- 브라우저 뼈대 떼기(`stripBinaries`)에도 서버와 같은 폭탄 방어(그림 외 항목 12MB·200배, 전체 160MB)와 이해되는 오류 메시지를 넣었다. 1MB 초과 HWPX가 서버 검사를 거치지 않고 탭에서 먼저 풀리는 구멍을 막음.
+- 그림 규칙은 `BinData/`·`PrvImage*` 중 `.xml/.hpf/.rels/.js`가 아닌 것만. 그림 항목 안의 OLE·PK(zip)·PE(MZ)·ELF 서명은 거부.
+- `restoreBinaries`는 그림 항목만 되돌리고(서버가 뺀 다른 항목은 되살리지 않음), `Object.hasOwn`으로 확인. PlanTab은 되돌릴 그림 개수(`count`)로 판단.
+- 알려둠(이번에 안 고침): 입찰 탭(`BidsClient`)·`text`/`compare` 도구는 여전히 파일을 그대로 보낸다(4MB 한도, 그림 뺀 뼈대 미사용). 서식 채우기 탭·제안서 탭만 뼈대 경로. 서버 채우기 결과의 `Preview/PrvImage`는 원본 썸네일 그대로(기존 경고와 동일).

@@ -17,20 +17,29 @@ const pack = files => {
 };
 
 /** 그림을 뺀 뼈대와 뺀 크기. */
+// 브라우저에서도 서버와 같은 폭탄 방어를 한다(그림이 아닌 항목: 12MB·압축 200배, 전체 160MB).
+const TEXT_ENTRY = 12 * 1024 * 1024, TEXT_RATIO = 200, TOTAL = 160 * 1024 * 1024;
+const unzipSafe = (input, filter) => { try { return unzipSync(input, { filter }); } catch (e) { if (e?.userMessage) throw e; throw Object.assign(new Error('HWPX 파일을 열지 못했습니다. 손상되었거나 지원하지 않는 압축입니다. 한글에서 다시 저장해 올려 주세요.'), { userMessage: true }); } };
 export function stripBinaries(bytes) {
   const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  let removed = 0;
+  let removed = 0, count = 0, total = 0;
   // 그림은 풀지도 않는다(filter가 false면 건너뜀). 크기만 센다.
-  const files = unzipSync(input, { filter: file => { if (HEAVY.test(file.name)) { removed += file.originalSize; return false; } return true; } });
-  return { bytes: pack(files), removed };
+  const files = unzipSafe(input, file => {
+    if (HEAVY.test(file.name)) { removed += file.originalSize; count++; return false; }
+    if (file.originalSize > TEXT_ENTRY || file.originalSize / Math.max(1, file.size) > TEXT_RATIO || (total += file.originalSize) > TOTAL) {
+      throw Object.assign(new Error(`문서 본문(항목: ${file.name})이 비정상적으로 커서(크기·압축 비율 제한 초과) 처리할 수 없습니다. 한글에서 다시 저장해 올려 주세요.`), { userMessage: true });
+    }
+    return true;
+  });
+  return { bytes: pack(files), removed, count };
 }
 
 /** 서버가 고친 뼈대(filled)에 원본(original)의 그림을 되돌린다. 뼈대에 있는 항목은 뼈대 것을 쓴다. */
 export function restoreBinaries(filled, original) {
   const done = unzipSync(filled instanceof Uint8Array ? filled : new Uint8Array(filled));
   // 원본에서는 뼈대에 없는 항목(그림)만 푼다.
-  const source = unzipSync(original instanceof Uint8Array ? original : new Uint8Array(original), { filter: file => !(file.name in done) });
-  for (const [name, data] of Object.entries(source)) if (!(name in done)) done[name] = data;
+  const source = unzipSync(original instanceof Uint8Array ? original : new Uint8Array(original), { filter: file => HEAVY.test(file.name) && !Object.hasOwn(done, file.name) });
+  for (const [name, data] of Object.entries(source)) if (!Object.hasOwn(done, name)) done[name] = data;
   return pack(done);
 }
 

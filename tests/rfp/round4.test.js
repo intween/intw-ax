@@ -83,3 +83,15 @@ test("ROUND 5: 1MB 넘는 HWPX는 그림을 풀지 않고 떼어 서버로 보�
   assert.equal(restored["BinData/image2.bmp"].length, big.length);
   assert.equal(restored["Preview/PrvImage.png"].length, big.length);
 });
+
+test("ROUND 5 리뷰 반영: BinData 안의 XML·실행 파일 서명은 그림 규칙을 받지 못하고, 브라우저 뼈대 떼기도 폭탄을 막는다", () => {
+  failsWith(base({ "BinData/x.xml": new Uint8Array(4 * 1024 * 1024) }), /본문.*BinData\/x\.xml/);
+  failsWith(base({ "BinData/image1.bmp": new Uint8Array([0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0]) }), /항목: BinData\/image1\.bmp/);
+  assert.throws(() => stripBinaries(base({ "Contents/bomb.xml": new Uint8Array(30 * 1024 * 1024) })), /Contents\/bomb\.xml/);
+  assert.throws(() => stripBinaries(new Uint8Array([1, 2, 3, 4, 5, 6])), /열지 못했습니다/);
+  const original = base({ "BinData/image2.bmp": new Uint8Array(1000) });
+  const { bytes: sk, count } = stripBinaries(original);
+  assert.equal(count, 2, "fixture의 image.png + image2.bmp");
+  const filled = unzipSync(restoreBinaries(sk, original));
+  assert.ok(filled["BinData/image2.bmp"] && filled["Preview/PrvText.txt"]);
+});
