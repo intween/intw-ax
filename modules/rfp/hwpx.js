@@ -435,13 +435,15 @@ function safeValue(record,field,kind,index,opts={}){
   if(field==='status')return '이행완료';
   // 용역성격: 작성요령의 '마스터플랜 계획수립, 운영 및 행사대행, 기획, 설계, 운영' 가운데 제목·분야로 추정한다.
   if(field==='nature'){
-    const t=`${record.taskName||''} ${record.field||''}`;
-    if(/마스터\s*플랜|계획\s*수립|기본\s*계획|컨설팅|연구\s*용역|타당성/.test(t))return '계획수립';
-    if(/홍보|마케팅|SNS|콘텐츠|영상|캠페인/.test(t)&&!/행사|페스티벌|축제|대회|캠프/.test(t))return '홍보·운영';
-    if(/행사|페스티벌|축제|대회|캠프|데모데이|포럼|세미나|박람회|컨퍼런스|시상/.test(t))return '운영 및 행사대행';
-    if(/설계|디자인|제작|구축/.test(t))return '설계·제작';
-    if(/기획/.test(t))return '기획·운영';
-    return '운영';
+    const rule=t=>{
+      if(/마스터\s*플랜|계획\s*수립|기본\s*계획|컨설팅|연구|타당성/.test(t))return '계획수립';
+      if(/행사|페스티벌|축제|대회|캠프|데모데이|포럼|세미나|박람회|컨퍼런스|시상/.test(t))return '운영 및 행사대행';
+      if(/홍보|마케팅|SNS|콘텐츠|영상|캠페인/.test(t))return '홍보·운영';
+      if(/설계|디자인|제작|구축/.test(t))return '설계·제작';
+      if(/기획/.test(t))return '기획·운영';
+      return '';
+    };
+    return rule(String(record.taskName||''))||rule(String(record.field||''))||'운영';
   }
   if(field==='remark')return '';
   if(field==='age')return Number.isFinite(record.age)&&record.age>=0&&record.age<120?`만 ${record.age}세`:'';
@@ -560,6 +562,7 @@ export const orgUnitSlots=(input,options={})=>orgLayout(input,options).unitSlots
  * 조직도 칸을 작성안(team)으로 채운다. write(slot, lines|mutate, record, field)가 실제로 쓰고 기록한다.
  * 라벨 하나(PM 상자·부문 상자)에 딸린 칸은 같은 사람(부문)을 쓴다. 반환: 채운 칸 수.
  */
+let cloneSeq=0;
 function fillOrg(grid,team,staff,write){
   const slots=orgSlots(grid);if(!slots.length)return 0;
   const byId=new Map(staff.map((item,i)=>[recordKey(item,i),item]));
@@ -589,7 +592,7 @@ function fillOrg(grid,team,staff,write){
     const e=entity.get(key);
     if(!e){
       // 쓰지 않는 부문 상자는 머리글(' 부문')과 '책임자/담당자' 라벨까지 비운다.
-      if(slot.type==='unit'){
+      if(slot.type==='unit'&&slot.label&&orgLabel(slot.label.text)==='unit'){
         if(!blanked.has(slot.cell)){blanked.add(slot.cell);write(slot,cell=>{dropLineLayout(cell);for(const para of paragraphsOf(cell))setParaText(para,'');return true;},null,'orgClear');}
         if(slot.label&&!blanked.has(slot.label.cell)){blanked.add(slot.label.cell);write(slot.label,[''],null,'orgClearLabel');}
       }
@@ -630,7 +633,7 @@ function fillOrg(grid,team,staff,write){
             const text=o?`${head}: ${nameTitle(o)}`:''; // 담당자가 없으면 '-' 대신 라벨까지 비운다
             if(k===0){setParaText(ps[memAt],text);return;}
             let target=paragraphsOf(cell)[memAt+k];
-            if(!target||paraText(target).trim()){const base=paragraphsOf(cell)[memAt+k-1],copy=base.cloneNode(true);base.parentNode.insertBefore(copy,base.nextSibling);target=copy;}
+            if(!target||paraText(target).trim()){const base=paragraphsOf(cell)[memAt+k-1],copy=base.cloneNode(true);copy.setAttribute('id',String(2000000000+(++cloneSeq)));base.parentNode.insertBefore(copy,base.nextSibling);target=copy;}
             setParaText(target,text);
           });
         }
@@ -802,19 +805,48 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
   const glyphWidth=ch=>/[.,:;'!|]/.test(ch)?0.3:/[()\-~]/.test(ch)?0.4:ch===' '?0.35:ch.charCodeAt(0)<256?0.58:1;
   // 짧은 값(이름·직위·연령·날짜 등)만 한 줄에 들어가게 줄인다: 장평 80%·자간 -10%, 그래도 안 되면 글자 크기(8pt까지). 8pt 아래로는 줄이지 않고,
   // 안 들어가면 그대로 두어 줄바꿈한다. 한 칸의 모든 문단이 같은 모양을 쓴다(첫 줄만 작아지는 일 없음). 사업명·발주처 같은 긴 글은 줄이지 않는다.
-  const SHRINK_FIELDS=new Set(['name','age','position','careerYears','clientType','period','division','department','education','educationMajorDegree','educationSchool','educationMajor','capability','mainWork','participation','participationPeriod','careerPeriod','nature','orgLabel','orgCard','orgLines']);
+  const SHRINK_FIELDS=new Set(['name','age','position','careerYears','clientType','division','department','education','educationMajorDegree','educationSchool','educationMajor','capability','mainWork','participation','participationPeriod','rate','role','org','orgLabel','orgCard']);
+  const FREE_FIELDS=new Set(['taskName','client','nature','careerPeriod','period']);
+  const freeGroups=new Map();
+  // 같은 열은 글자 크기를 하나로: 줄여야 하는 칸이 있으면 그 크기(8pt 하한), 아니면 열 안에서 가장 큰 크기. 예시 행의 작은 글자가 남는 일을 막는다.
+  const flushFree=()=>{
+    for(const byCol of freeGroups.values())for(const g of byCol.values()){
+      const runs=g.cells.flatMap(paras=>paras.flatMap(x=>x.runs)).filter(run=>run.getAttribute('charPrIDRef')!=null);
+      const target=g.size||Math.max(...runs.map(run=>charHeightOf(run.getAttribute('charPrIDRef'))||0));
+      if(!target)continue;
+      for(const run of runs){const id=run.getAttribute('charPrIDRef');if((charHeightOf(id)||0)!==target)run.setAttribute('charPrIDRef',variantChar(id,100,0,target));}
+    }
+    freeGroups.clear();
+  };
   const fitCell=(cell,field)=>{
-    if(!headerName||(field&&!SHRINK_FIELDS.has(field)))return;
+    if(!headerName||(field&&!SHRINK_FIELDS.has(field)&&!FREE_FIELDS.has(field)))return;
     const sz=children(cell,'cellSz')[0],margin=children(cell,'cellMargin')[0];
     const inner=Number(sz?.getAttribute('width')||0)-Number(margin?.getAttribute('left')||141)-Number(margin?.getAttribute('right')||141);
     if(inner<=0)return;
     const paras=paragraphsOf(cell).map(p=>({p,text:paraText(p),runs:descendants(p,'run',true)})).filter(x=>x.text.trim());
-    if(!paras.length||paras.some(x=>x.text.length>22))return;
+    if(!paras.length)return;
+    if(FREE_FIELDS.has(field)){
+      // 사업명·발주처: 단어 단위로 줄바꿈하되, 한 단어가 칸보다 길어 음절 중간에서 끊길 때만 글자 크기를 8pt까지 줄인다(장평은 그대로).
+      const ids0=new Set(paras.flatMap(x=>x.runs.map(run=>run.getAttribute('charPrIDRef'))));
+      if(ids0.size!==1||ids0.has(null))return;
+      const idf=[...ids0][0],hf=charHeightOf(idf)||1000;if(hf<=800)return;
+      const longest=hh=>Math.max(...paras.flatMap(x=>(/Period$|^period$/.test(field)?[x.text]:x.text.split(/\s+/)).map(w=>[...w].reduce((sum,ch)=>sum+glyphWidth(ch)*hh,0))));
+      const size=longest(hf)<=inner*0.93?hf:([Math.round(hf*0.9),800].filter(hh=>hh<hf).find(hh=>longest(hh)<=inner*0.93)||Math.min(800,hf));
+      // 같은 표의 같은 열은 한 글자 크기를 쓴다: 여기서는 필요한 크기만 모아 두고, 표 채우기가 끝난 뒤 열마다 가장 작은 크기로 맞춘다.
+      let tb=cell.parentNode;while(tb&&!(tb.nodeType===1&&localName(tb)==='tbl'))tb=tb.parentNode;
+      const col=children(cell,'cellAddr')[0]?.getAttribute('colAddr')??'';
+      if(!freeGroups.has(tb))freeGroups.set(tb,new Map());
+      const byCol=freeGroups.get(tb);if(!byCol.has(col))byCol.set(col,{cells:[],size:null});
+      const g=byCol.get(col);g.cells.push(paras);if(longest(hf)>inner*0.93)g.size=Math.min(g.size??Infinity,size);
+      return;
+    }
+    if(paras.some(x=>x.text.length>22))return;
     const ids=new Set(paras.flatMap(x=>x.runs.map(run=>run.getAttribute('charPrIDRef'))));
     if(ids.size!==1||ids.has(null))return;
     const id0=[...ids][0],h=charHeightOf(id0)||1000;
     if(h<=800)return;
-    const steps=[[100,0,h],[80,-10,h],[80,-10,Math.round(h*0.9)],[80,-10,800]].filter(([,,hh],i)=>i===0||hh<=h);
+    // 글자 크기를 먼저 줄이고(8pt까지), 그다음에 장평·자간을 조금씩 줄인다(장평 80%·자간 -10%가 하한).
+    const steps=[[100,0,h],[100,0,Math.round(h*0.9)],[100,0,800],[90,-5,800],[80,-10,800],[80,-10,h],[80,-10,Math.round(h*0.9)]].filter(([,,hh],i)=>i===0||hh<=h);
     const fits=([r,sp,hh])=>paras.every(x=>[...x.text].reduce((sum,ch)=>sum+glyphWidth(ch)*hh*r/100+hh*sp/100,0)<=inner*0.93);
     const pick=steps.find(fits);
     if(!pick||pick===steps[0])return;
@@ -829,7 +861,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       headerDoc??=parseXml(archive.files.get(headerName));
       const all=descendants(headerDoc,'paraPr'),pr=all.find(n=>n.getAttribute('id')===id),al=pr&&children(pr,'align')[0];
       const cur=al?.getAttribute('horizontal')||'';
-      if(pr&&al&&cur!==align&&(align!=='LEFT'||/JUSTIFY|DISTRIBUTE/.test(cur)||cur==='RIGHT'&&false)){
+      if(pr&&al&&cur!==align&&(align!=='LEFT'||/JUSTIFY|DISTRIBUTE/.test(cur))){
         const copy=pr.cloneNode(true),next=String(Math.max(...all.map(n=>Number(n.getAttribute('id'))||0))+1);
         copy.setAttribute('id',next);children(copy,'align')[0].setAttribute('horizontal',align);
         for(const b of children(copy,'breakSetting'))b.setAttribute('breakNonLatinWord','KEEP_WORD');
@@ -879,6 +911,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       if(forms.isGeneralTable(grid)){
         const byYear={};for(const r of performance){const y=String(r.year||'').replace(/\D/g,'').slice(0,4);if(y&&r.taskName)(byYear[y]??=[]).push(String(r.taskName).replace(/^\s*(?:19|20)\d{2}\s*(?:년도|년)?\s*/,'').trim());}
         const ceo=staff.find(p=>/대표이사/.test(p.position||''))||staff.find(p=>/대표/.test(p.position||''));
+        if(!ceo)missingList.push({id:'company',field:'ceo'});report.warnings.push(`별지 3호 인력현황은 선택한 인력 ${staff.length}명으로 적었습니다. 회사 전체 재직 인원이 맞는지 확인하세요.`);
         forms.fillGeneral(table,{company:staff.find(p=>p.company)?.company||'',ceo:ceo?.name||'',headcount:staff.length,byYear,onMissing:(pid,field)=>missingList.push({id:pid,field}),done:doneStyle});
         return;
       }
@@ -1041,6 +1074,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       const r=forms.fillResumes(doc,people,{period,emit:(cell,field,pid)=>emitWrite(cell,field,pid),onMissing:(pid,field)=>missingList.push({id:pid,field})});
       if(r.blocks){sectionChanged=true;report.resumes=(report.resumes||0)+r.blocks;}
     }
+    flushFree();
     // 쓴 칸의 위치(표 번호·행·열)는 표를 늘리고 줄이는 작업이 모두 끝난 뒤의 문서에서 정한다.
     {
       const tables=topTables(doc),grids=new Map(),latest=new Map();
@@ -1066,6 +1100,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
   if(!changed)fail('채울 수 있는 빈 칸이 없습니다. 표 매핑과 선택 데이터, 기입 여부를 확인하세요.');
   const output={};for(const name of ['mimetype',...Array.from(archive.files.keys()).filter(name=>name!=='mimetype')])output[name]=[archive.files.get(name),{level:name==='mimetype'?0:6}];
   const bytes=zipSync(output);
+  if(writes.some(w=>w.field==='nature'))report.warnings.push('용역성격은 실적 제목·분야로 추정해 적었습니다. 작성요령의 구분(마스터플랜 계획수립·운영 및 행사대행·기획·설계·운영)에 맞는지 확인하세요.');
   report.verification=verifyWrittenCells(bytes,writes,{staff,performance},fileName);
   if(report.verification.missingStaffIds.length||report.verification.missingPerformanceIds.length)report.warnings.push('선택한 인력·실적 중 일부가 서식에 들어가지 않았습니다(빈 행 부족 등). 선택을 줄이거나 표 매핑을 확인해 주세요.');
   if(report.verification.missingFields.length)report.warnings.push('서식 칸 중 명부·실적에 값이 없는 항목은 비워 두었습니다(예: 학력, 자격증). 한컴에서 확인 후 채워 주세요.');

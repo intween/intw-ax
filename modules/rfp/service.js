@@ -41,11 +41,11 @@ export function projectNameOf(text, name = '') {
   for (const [i, l] of lines.entries()) {
     if (!/^사\s*업\s*명/.test(l)) continue;
     const rest = clean(l.replace(/^사\s*업\s*명\s*[:：]?\s*/, '').replace(/\s*주\s*관\s*기\s*관.*$/, ''));
-    if (rest.length >= 6) return rest.slice(0, 150);
+    if (rest.length >= 6 && !/^(?:칭|기간|금액|비|내용|명)/.test(rest) && !/(?:\.{3,}|…)\s*\d*$|(?:입니다|한다|된다|있다)\.?$/.test(rest)) return rest.slice(0, 150);
     if (squash(l) === '사업명' && lines[i + 1] && clean(lines[i + 1]).length >= 4) return clean(lines[i + 1]).slice(0, 150);
   }
   // 따옴표 인용: 사업·용역·행사처럼 사업 이름다운 것 중 가장 자주 나온 것(규정·법령 이름은 제외).
-  const quotes = lines.flatMap(l => [...l.matchAll(/[「『]([^」』]{6,120})[」』]/g)].map(m => clean(m[1]))).filter(q => /용역|사업|행사|운영|대행/.test(q) && !/규정|법률|시행령|지침/.test(q));
+  const quotes = lines.flatMap(l => [...l.matchAll(/[「『]([^」』]{6,120})[」』]/g)].map(m => clean(m[1]))).filter(q => /용역|사업|행사|운영|대행/.test(q) && !/규정|법률|시행령|지침|조례|고시|훈령|규칙/.test(q));
   const count = new Map(); for (const q of quotes) count.set(q, (count.get(q) || 0) + 1);
   const best = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
   return clean(best || String(name).replace(/\.(hwpx?|pdf)$/i, '').replace(/제안\s*요청서/g, ''));
@@ -69,7 +69,7 @@ export function periodOf(text) {
   const raw = found.find(v => /\d/.test(v) && !/년\s*월\s*일/.test(v));
   return periodClean(raw).slice(0, 60);
 }
-const FIELD_LABEL = { founded: '설립년도', finance: '재무 현황(자본금·매출액·순이익)', age: '연령', phone: '휴대전화', email: '이메일', certificates: '자격증', education: '학력', educationGraduate: '학력', careerYears: '해당분야 근무경력', career: '경력(채울 실적 없음)', department: '소속', position: '직위', amount: '계약금액', client: '발주처', period: '사업기간', taskName: '사업명', participation: '참여구분', participationPeriod: '사업참여기간', capability: '주요업무 수행능력', role: '담당업무' };
+const FIELD_LABEL = { ceo: '대표자(선택한 인력 중 대표이사 없음)', founded: '설립년도', finance: '재무 현황(자본금·매출액·순이익)', age: '연령', phone: '휴대전화', email: '이메일', certificates: '자격증', education: '학력', educationGraduate: '학력', careerYears: '해당분야 근무경력', career: '경력(채울 실적 없음)', department: '소속', position: '직위', amount: '계약금액', client: '발주처', period: '사업기간', taskName: '사업명', participation: '참여구분', participationPeriod: '사업참여기간', capability: '주요업무 수행능력', role: '담당업무' };
 /** 채우지 못해 빈칸으로 둔 값을 사람별로 묶어 '확인할 것' 글로. */
 export function checksOf(missing, staff, performance, notes) {
   const who = new Map([['company', '별지 3호 일반현황'], ...staff.map(p => [String(p.id), p.name]), ...performance.map(p => [String(p.id), p.taskName])]);

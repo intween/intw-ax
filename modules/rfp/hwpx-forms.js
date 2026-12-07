@@ -143,7 +143,7 @@ export function createForms(kit) {
   const GRADUATE = /석사|박사|대학원|master|ph\.?d/i;
   /** '계약체결일 ~ 2027.1.31.' → '계약체결일 ~27.1.31' (연도 두 자리, 끝 점 없음). */
   /** '계약체결일 ~ 2027.1.31.' → ['계약체결일 ~', '2027.1.31.'], '2027.1.1. ~ 2027.12.31.' → ['2027.1.1.~', '2027.12.31.'] (두 줄, 연도 4자리). */
-  const periodLines = text => { const t = String(text || '').trim(); const m = /^(.*?)\s*~\s*(.+)$/.exec(t); return m ? [`${m[1]}${/^계약체결일$/.test(m[1]) ? ' ~' : '~'}`, m[2]] : t ? [t] : []; };
+  const periodLines = text => { const t = String(text || '').trim(); const m = /^(.*?)\s*~\s*(.+)$/.exec(t); return m && m[1] ? [`${m[1]}${/^계약체결일$/.test(m[1]) ? ' ~' : '~'}`, m[2]] : t ? [t] : []; };
   const educationLine = (person, withDegree = true) => {
     const school = String(person.educationSchool || '').trim(), major = String(person.educationMajor || '').trim(), degree = String(person.educationDegree || '').trim();
     if (!school) return '';
@@ -304,7 +304,7 @@ export function createForms(kit) {
     const start = /^\s*계약\s*체결일/.test(period || '') ? '계약체결일' : dates.length > 1 ? dates[0] : '';
     const end = dates.length > 1 ? dates.at(-1) : dates[0] || '';
     const slot = items.find(o => /년월일부터/.test(norm(o.text)));
-    if (slot && end && start) { setCellText(slot.cell, `${start}${start === '계약체결일' ? '부터' : '부터'} ${end}까지`.replace('년 월 일', '')); done(slot.cell, 'participationPeriod'); n++; }
+    if (slot && end && start) { setCellText(slot.cell, `${start}부터 ${end}까지`); done(slot.cell, 'participationPeriod'); n++; }
     const total = items.find(o => /^총참여자/.test(norm(o.text))), box = total && valueRight(items, total);
     if (box && internal > 0) {
       for (const p of descendants(box.cell, 'p', true)) if (/^내\s*부/.test(paraText(p).trim())) { setParaText(p, `내 부 : ${internal}명`); done(box.cell, 'name'); n++; break; }
@@ -316,7 +316,7 @@ export function createForms(kit) {
   function fillGeneral(table, { company, ceo, headcount, byYear, onMissing, done }) {
     const items = cellList(gridFor(table)); if (!items) return 0;
     let n = 0;
-    const put = (re, text) => { const l = labelOf(items, re), v = l && valueRight(items, l); if (!v || !text) return; setCellText(v.cell, text); done(v.cell, 'name'); n++; };
+    const put = (re, text) => { const l = labelOf(items, re), v = l && valueRight(items, l); if (!v || !text || norm(v.text)) return; setCellText(v.cell, text); done(v.cell, 'name'); n++; };
     put(/^업체명/, company); put(/^대표자/, ceo); put(/^인력현황/, headcount ? `재직 ${headcount}명` : '');
     for (const y of items.filter(o => /^20\d\d$/.test(norm(o.text)) && o.addr.col > 0)) {
       const list = byYear?.[norm(y.text)] || [], v = valueRight(items, y);

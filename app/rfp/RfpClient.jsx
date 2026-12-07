@@ -192,7 +192,7 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
   // 다른 탭·작업함에서 넘겨받은 파일을 서식으로 연다.
   useEffect(() => { if (handoff?.tool === 'fill') { changeFile(handoff.file); setArrived(handoff.file.name); } }, [handoff]); // eslint-disable-line react-hooks/exhaustive-deps
   const [source, setSource] = useState(null), [template, setTemplate] = useState(null);
-  const [analysis, setAnalysis] = useState(null), [title, setTitle] = useState('');
+  const [analysis, setAnalysis] = useState(null), [title, setTitle] = useState(''), autoTitle = useRef('');
   const [staff, setStaff] = useState([]), [perf, setPerf] = useState([]), [mapping, setMapping] = useState('');
   const [notice, setNotice] = useState('');
   const [why, setWhy] = useState(null), [orgPlan, setOrgPlan] = useState(null), [evalData, setEvalData] = useState(null);
@@ -215,7 +215,11 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
     const result = await call('analyze', prepareForm(await serverCopy(doc)), progress, { eta: 10 });
     setAnalysis(result);
     // 사업명 칸이 비어 있으면 문서에서 읽은 사업명을 넣어 둔다(추천·채우기가 이 이름을 쓴다).
-    if (result.projectName && result.projectName.length >= 6) setTitle(current => current.trim() ? current : result.projectName);
+    if (result.projectName && result.projectName.length >= 6) {
+      // 사람이 쓴 이름은 그대로 두고, 이전 문서에서 자동으로 넣은 이름이거나 비어 있으면 새 문서의 사업명으로 바꾼다.
+      const previousAuto = autoTitle.current; autoTitle.current = result.projectName;
+      setTitle(current => !current.trim() || current === previousAuto ? result.projectName : current);
+    }
     remember({ source, template: doc, analysis: result });
     // 처음 연 문서는 작업함에 둔다(HWP면 변환본). 예시·작업함에서 가져온 문서는 이미 저장소에 있다.
     if (!['sample', 'work'].includes(source.origin)) saver.save({ kind: 'rfp', data: doc, name: doc.name, note: doc !== source ? `원본 ${source.name}에서 변환` : '서식 채우기에서 연 문서' });

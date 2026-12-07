@@ -300,7 +300,7 @@ test("ROUND 6 A: 표 칸에서 읽은 사업명('사 업 명 이름주관기관�
 const JUSTIFY_HEADER = HEADER.replace('<hh:paraPr id="23"/>', '<hh:paraPr id="23"><hh:align horizontal="JUSTIFY" vertical="BASELINE"/><hh:breakSetting breakNonLatinWord="BREAK_WORD"/></hh:paraPr><hh:paraPr id="24"><hh:align horizontal="CENTER" vertical="BASELINE"/></hh:paraPr>');
 test("ROUND 6 F: 채운 칸의 양쪽 정렬 문단은 왼쪽·단어 단위로, 금액·가운데 칸은 그대로, 긴 글은 줄이지 않고 같은 표에서 같은 크기", () => {
   const rows = [[["사업명", 0, 0], ["계약금액", 1, 0], ["용역성격", 2, 0]], [["", 0, 1, 1, 1, 17, 2400], ["", 1, 1, 1, 1, 17, 2400], ["", 2, 1, 1, 1, 17, 2400]], [["", 0, 2, 1, 1, 17, 2400], ["", 1, 2, 1, 1, 17, 2400], ["", 2, 2, 1, 1, 17, 2400]]];
-  const bytes = archive([tbl(rows, { id: "990", cols: 3, width: 9000 })], { "Contents/header.xml": strToU8(JUSTIFY_HEADER) });
+  const bytes = archive([tbl(rows, { id: "990", cols: 3, width: 36000 })], { "Contents/header.xml": strToU8(JUSTIFY_HEADER) });
   const perf = [{ id: "a", taskName: "2022년 한-아랍 짝꿍 서포터즈 행사 운영 용역", issuer: "재단", amount: "57500000", year: "2022" }, { id: "b", taskName: "김해 카페", issuer: "시", amount: "1000000", year: "2023" }];
   const out = fillHwpx(bytes, { performance: perf, now: NOW });
   const header = headerXml(out.bytes);
