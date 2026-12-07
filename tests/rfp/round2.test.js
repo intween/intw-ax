@@ -215,8 +215,8 @@ test("ROUND 3: 좁은 칸 짧은 값은 장평·자간·글자 크기를 줄여 
   assert.match(header, /<hh:ratio hangul="80"/, "장평 80% 글자모양 복사본");
   assert.match(header, /<hh:spacing hangul="-10"/);
   const sec = sectionXml(out.bytes);
-  const paras = [...sec.matchAll(/<hp:t>(합성성균관대학교|글로벌창업전공|\(석사\))<\/hp:t>/g)].map(m => m[1]);
-  assert.deepEqual(paras, ["합성성균관대학교", "글로벌창업전공", "(석사)"], "학교 / 전공 / (학위) 줄");
+  const paras = [...sec.matchAll(/<hp:t>(합성성균관대학교|글로벌창업전공\(석사\))<\/hp:t>/g)].map(m => m[1]);
+  assert.deepEqual(paras, ["합성성균관대학교", "글로벌창업전공(석사)"], "학교 / 전공(학위) 두 줄");
   assert.ok(!/만 32세<\/hp:t><\/hp:run><\/hp:p><hp:p/.test(sec));
 });
 
@@ -226,4 +226,57 @@ test("리뷰 반영: 연도 없는 제안요청서 이름은 작년 같은 사�
   assert.ok(excludeReason({ ...prev, year: "2026", endDate: undefined }, { now: NOW, ownNames: ["합성 과학영재 페스티벌 운영 용역"] }));
   assert.equal(excludeReason({ id: "m", taskName: "합성 행사 기획", endDate: "2026-12" }, { now: NOW }), "진행 중 — 제외", "12월 말까지 진행");
   assert.equal(excludeReason({ id: "m", taskName: "진행중인 사업 모니터링 용역", year: "2025" }, { now: NOW }), null);
+});
+
+// ───── ROUND 4 ─────
+test("ROUND 4 개인 이력 서식(성명·소속·직책·연령, 한 줄짜리 큰 경력 행)도 사람마다 한 쪽씩 복제해 채운다", () => {
+  const t1 = tbl([
+    [["성명", 0, 0], ["", 1, 0, 2], ["소속", 3, 0], ["", 4, 0, 2], ["직책", 6, 0], ["", 7, 0, 4], ["연령", 11, 0, 2], ["", 13, 0]],
+    [["학력", 0, 1, 1, 2], ["          대학           전공", 1, 1, 5], ["해당분야 근무경력", 6, 1, 3], ["", 9, 1, 5]],
+    [["         대학원          전공", 1, 2, 5], ["자격증", 6, 2, 2], ["(     )", 8, 2, 6]],
+    [[["본 용역", "참여임무"], 0, 3, 2], ["", 2, 3, 3], [["사업", "참여기간"], 5, 3], ["", 6, 3, 4], ["참여율", 10, 3, 2], ["      %", 12, 3, 2]],
+  ], { id: "981", cols: 14, width: 48000 });
+  const t2 = tbl([[["경력", 0, 0, 5]], [["사 업 명", 0, 1], [["참여기간", "(년월～년월)"], 1, 1], ["담당업무", 2, 1], ["발 주 처", 3, 1], ["비고", 4, 1]], [["", 0, 2, 1, 1, 17, 31048], ["", 1, 2, 1, 1, 17, 31048], ["", 2, 2, 1, 1, 17, 31048], ["", 3, 2, 1, 1, 17, 31048], ["", 4, 2, 1, 1, 17, 31048]]], { id: "982", cols: 5, width: 44000 });
+  const body = para("【별지 제5호 서식】", 1, 1) + para("참여업체 주요 실적", 0, 2) + para("【별지 제6호 서식】", 1, 3) + para("과업 수행 인력 상세 이력", 0, 4) + wrap(t1) + wrap(t2) + para("※ 작성요령", 0, 5) + para("【별지 제7호 서식】", 1, 6) + para("응낙서", 0, 7);
+  const three = staff.slice(0, 3);
+  const out = fillHwpx(rawArchive(body), { staff: three, team: plan, period: "계약체결일 ~ 2027.1.31.", now: NOW });
+  const xml = sectionXml(out.bytes);
+  assert.equal((xml.match(/【별지 제6호 서식】/g) || []).length, 3, "인력 수만큼 서식이 늘어난다");
+  assert.equal((xml.match(/【별지 제5호 서식】/g) || []).length, 1);
+  assert.ok(xml.indexOf("【별지 제7호 서식】") > xml.lastIndexOf("【별지 제6호 서식】"));
+  const tables = analyzeHwpx(out.bytes).tables.map(t => t.rows.map(r => r.map(c => c.text)));
+  const heads = tables.filter(t => t[0]?.[0] === "성명"), careers = tables.filter(t => t[0]?.[0] === "경력");
+  assert.equal(heads.length, 3); assert.equal(careers.length, 3);
+  const flat = heads[0].flat();
+  assert.ok(flat.includes("합성인력0") && flat.includes("실장") && flat.includes("만 31 세"), `이름·직책·연령 "만 31 세": ${flat}`);
+  assert.ok(flat.includes("㈜인트윈") || flat.some(t => /인트윈/.test(t)), "소속은 회사명");
+  assert.ok(flat.includes("사업 총괄"), "본 용역 참여임무");
+  assert.ok(flat.includes("계약체결일 ~27.1.31"), `사업참여기간: ${flat}`);
+  assert.ok(flat.includes("70%") === false && flat.some(t => /^\d+%$/.test(t)), "참여율");
+  assert.ok(flat.some(t => /\(\s*\)/.test(t)), "자격증 빈 괄호는 그대로");
+  assert.ok(careers[0].slice(2).every(r => r[1] === "" || /^\d{4}\.\d{2}\s?~\s?\d{4}\.\d{2}$/.test(r[1])), "경력 기간 형식");
+  assert.ok(careers[0].length >= 4, "큰 한 줄이 여러 경력 행으로 나뉜다");
+});
+
+test("ROUND 4 조직도: 부문 칸에 PM이 중복되지 않고 '사업총괄 책임자 / 성 명 :' 카드에 PM 이름이 들어간다", () => {
+  const rows = [
+    [[["사업총괄 책임자", "  성 명 : "], 0, 0, 4]],
+    [["운영 부문", 0, 1, 2], ["디자인 부문", 2, 1, 2]],
+    [[["책임자", "담당자", ""], 0, 2, 2], [["책임자", "담당자", ""], 2, 2, 2]],
+  ];
+  const lead = staff[0], other = staff[1], third = staff[2];
+  const team = { ceoId: null, leadId: lead.id, divisions: [{ name: "행사 운영 부문", leadId: lead.id, memberIds: [lead.id, other.id] }, { name: "디자인 부문", leadId: third.id, memberIds: [third.id] }], members: {} };
+  const out = fillHwpx(rawArchive(wrap(tbl(rows, { id: "983", cols: 4, width: 40000 }))), { staff: [lead, other, third], team });
+  const text = analyzeHwpx(out.bytes).tables[0].rows.map(r => r.map(c => c.text).join("|")).join("\n");
+  const named = text.split(lead.name).length - 1;
+  assert.equal(named, 1, `PM 이름은 책임자 카드에만 한 번: ${text}`);
+  assert.ok(text.includes(other.name) && text.includes(third.name), text);
+  assert.match(text, /성 명 : 합성인력0/);
+});
+
+test("리뷰 반영: 명부 머리글 줄(성명·소속·직책·연령·자격증·학력)은 개인 이력 서식으로 보지 않는다", () => {
+  const roster = tbl([[["성명", 0, 0], ["소속", 1, 0], ["직책", 2, 0], ["연령", 3, 0], ["자격증", 4, 0], ["학력", 5, 0]], [["", 0, 1], ["", 1, 1], ["", 2, 1], ["", 3, 1], ["", 4, 1], ["", 5, 1]]], { id: "985", cols: 6 });
+  const out = fillHwpx(rawArchive(wrap(roster)), { staff: staff.slice(0, 2), team: plan, now: NOW });
+  const rows = analyzeHwpx(out.bytes).tables[0].rows.map(r => r.map(c => c.text));
+  assert.equal(rows[1][0], staff[0].name, "명부 표는 일반 인력 표로 채워진다");
 });

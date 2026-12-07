@@ -41,12 +41,24 @@ export function projectNameOf(text, name = '') {
   const quoted = lines.map(l => /[「『]([^」』]{6,120})[」』]/.exec(l)?.[1]).find(Boolean);
   return clean(quoted || String(name).replace(/\.(hwpx?|pdf)$/i, '').replace(/제안\s*요청서/g, ''));
 }
-/** 사업기간('계약체결일 ~ 2027.1.31.'). 없으면 빈 글. */
+/** 사업기간 글을 '계약체결일 ~ 2027.1.31.'·'2027.1.1. ~ 2027.12.31.' 꼴로. '2027년 1월 1일부터 12월 31일까지 (12개월)'도 읽는다. */
+const periodClean = raw => {
+  const src = String(raw || '').replace(/[∼～]/g, '~').replace(/\([^)]*\)/g, ' ').trim();
+  let t = src;
+  const year = Number(/(\d{4})\s*년/.exec(t)?.[1]);
+  t = t.replace(/(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/g, '$1.$2.$3.').replace(/부터\s*(?=[\d~])/g, ' ~ ').replace(/까지/g, '');
+  if (year) t = t.replace(/(\d{4})\.(\d{1,2})\.\d{1,2}\.\s*~\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/, (m, y, sm, em, ed) => `${m.slice(0, m.indexOf('~'))}~ ${Number(em) < Number(sm) ? Number(y) + 1 : y}.${em}.${ed}.`);
+  t = t.replace(/\s*~\s*/g, ' ~ ').replace(/\s+/g, ' ').trim();
+  // 날짜가 아닌 설명('계약일로부터 6개월')은 범위로 꾸미지 않는다.
+  return /\d{4}\.\d{1,2}/.test(t) || /^계약체결일 ~ /.test(t) ? t : src.replace(/\s+/g, ' ');
+};
+/** 사업기간. 서식 안의 '사업기간 년 월 일부터' 같은 빈 틀은 건너뛰고 숫자가 든 것만 쓴다. 없으면 빈 글. */
 export function periodOf(text) {
-  const lines = String(text || '').split('\n').map(l => l.trim()).filter(Boolean);
-  const i = lines.findIndex(l => /^사업\s*기간$/.test(l));
-  const raw = i >= 0 ? lines[i + 1] : /사업\s*기간\s*[:：]\s*([^\n]{4,40})/.exec(String(text || ''))?.[1];
-  return String(raw || '').replace(/[∼～]/g, '~').replace(/\s*~\s*/g, ' ~ ').trim().slice(0, 60);
+  const all = String(text || ''), lines = all.split('\n').map(l => l.trim()).filter(Boolean);
+  const found = [...all.matchAll(/사업\s*기간\s*[:：]\s*([^\n]{4,60})/g)].map(m => m[1]);
+  lines.forEach((l, i) => { if (/^사업\s*기간$/.test(l) && lines[i + 1]) found.push(lines[i + 1]); });
+  const raw = found.find(v => /\d/.test(v) && !/년\s*월\s*일/.test(v));
+  return periodClean(raw).slice(0, 60);
 }
 const FIELD_LABEL = { age: '연령', phone: '휴대전화', email: '이메일', certificates: '자격증', education: '학력', educationGraduate: '학력', careerYears: '해당분야 근무경력', career: '경력(채울 실적 없음)', department: '소속', position: '직위', amount: '계약금액', client: '발주처', period: '사업기간', taskName: '사업명', participation: '참여구분', participationPeriod: '사업참여기간', capability: '주요업무 수행능력', role: '담당업무' };
 /** 채우지 못해 빈칸으로 둔 값을 사람별로 묶어 '확인할 것' 글로. */
@@ -64,7 +76,7 @@ function projectsFor(person, works, plan) {
   const since = Number(String(person.hiredOn || '').slice(0, 4)) || 0;
   const role = plan.members?.[person.id]?.role || '';
   return works.filter(w => w?.taskName && (!since || !Number(w.year) || Number(w.year) >= since)).slice(0, 12)
-    .map(w => ({ name: w.taskName, period: periodText(w, 'month').replace(/\n/g, ''), role, client: w.client || w.issuer || '' }));
+    .map(w => ({ name: w.taskName, period: periodText(w, 'month').replace(/\n/g, '').replace(/~/g, ' ~ '), role, client: w.client || w.issuer || '' }));
 }
 /** 작성안: 화면이 보낸(편집한) 것이 있으면 그대로, 없으면 규칙 → Claude 순으로 만든다. */
 async function buildPlan(form, { name, bytes, text = '', works }, { staff, performance }) {
