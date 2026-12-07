@@ -13,7 +13,8 @@ const HP = 'http://www.hancom.co.kr/hwpml/2011/paragraph';
 const SECTION_RE = /^Contents\/section\d+\.xml$/;
 export const HWPX_LIMITS = Object.freeze({ fileBytes: 10 * 1024 * 1024, expandedBytes: 160 * 1024 * 1024, entryBytes: 12 * 1024 * 1024, mediaBytes: 48 * 1024 * 1024, mediaRatio: 4000, entries: 1024, tables: 500, cells: 30000, ratio: 200 });
 // 한컴이 기본으로 넣는 Scripts/ 빈 함수 스텁. 이름이 이 둘이고 내용이 함수 선언뿐일 때만 허용한다.
-const SCRIPT_STUB=/^Scripts\/(?:header|source)Scripts\.js$/i,MEDIA_RE=/^BinData\/[^/]+\.(?:bmp|png|jpe?g|gif|tif?f|wmf|emf|webp|svg)$/i;
+const SCRIPT_STUB=/^Scripts\/(?:header|source)Scripts\.js$/i,MEDIA_RE=/^(?:BinData\/|Preview\/PrvImage)(?!.*\.(?:xml|hpf|rels|js)$)/i;
+const mb=n=>`${(n/1048576).toFixed(n<10485760?1:0)}MB`;
 const isScriptStub=data=>{if(data.length>2048)return false;const utf16=data.length>1&&(data[1]===0||(data[0]===0xff&&data[1]===0xfe));const raw=new TextDecoder(utf16?'utf-16le':'utf-8').decode(data).replace(/^\ufeff/,'');if(/@/.test(raw))return false;const text=raw.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm,'');const rest=text.replace(/var\s+Documents\s*=\s*XHwpDocuments\s*;/g,'').replace(/var\s+Document\s*=\s*Documents\.Active_XHwpDocument\s*;/g,'').replace(/function\s+[A-Za-z_$][\w$]*\s*\(\s*[\w$,\s]*\)\s*\{\s*\}/g,'').replace(/[\s;]+/g,'');return rest==='';};
 const STAFF_FIELDS = [['_index','연번'],['assignment','구분(전담·참여)'],['division','부문·분야'],['company','업체명'],['companyPosition','소속(직위)'],['name','성명'],['department','부서'],['position','직위'],['employmentType','고용형태'],['education','학력 (학교·전공·학위)'],['educationMajorDegree','전공(학위)'],['educationSchool','최종학교'],['educationMajor','전공'],['educationDegree','학위'],['educationGraduationYear','졸업연도'],['careerYears','검증된 경력'],['employmentTenure','입사 후 근속'],['joinDate','입사일'],['role','담당업무'],['mainWork','주요 수행실적'],['capability','주요업무 수행능력'],['age','연령(만)'],['certificates','자격증'],['remark','비고(빈칸 유지)']];
 const PERF_FIELDS = [['_index','연번'],['taskName','사업·과업명'],['client','발주처'],['amount','계약금액'],['period','수행기간'],['startDate','시작일'],['endDate','종료일'],['description','수행내용'],['year','수행연도'],['share','참여지분'],['field','분야'],['evidenceVerified','증빙 확인'],['clientType','발주처 구분(공공기관)'],['status','완료여부(이행완료)'],['remark','비고(빈칸 유지)']];
@@ -80,10 +81,11 @@ export function readHwpxArchive(input,{fileName='서식.hwpx'}={}) {
     let name;try{name=new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(pos+46,pos+46+nameLength));}catch{fail('UTF-8 ZIP 항목 이름만 지원합니다.');}
     if(!name || seen.has(name) || name.startsWith('/') || name.includes('\\') || name.split('/').includes('..') || /[\x00-\x1f]/.test(name))fail('중복 또는 안전하지 않은 ZIP 경로입니다.');
     if(flags&1 || ![0,8].includes(method) || originalSize===0xffffffff || localOffset===0xffffffff)fail('암호화·ZIP64·미지원 압축 방식은 처리하지 않습니다.');
-    const media=MEDIA_RE.test(name);
-    if(originalSize>(media?HWPX_LIMITS.mediaBytes:HWPX_LIMITS.entryBytes) || originalSize/Math.max(1,compressedSize)>(media?HWPX_LIMITS.mediaRatio:HWPX_LIMITS.ratio) || (total+=originalSize)>HWPX_LIMITS.expandedBytes)fail(`압축 해제 크기 또는 압축 비율 제한을 초과했습니다. (항목: ${name})`);
+    const media=MEDIA_RE.test(name),over=originalSize>(media?HWPX_LIMITS.mediaBytes:HWPX_LIMITS.entryBytes),dense=originalSize/Math.max(1,compressedSize)>(media?HWPX_LIMITS.mediaRatio:HWPX_LIMITS.ratio);
+    if(over||dense)fail(media?`그림 파일이 너무 커서(항목: ${name}, 해제 ${mb(originalSize)}) 처리할 수 없습니다. 한글에서 그림을 압축하거나 줄여 다시 저장한 뒤 올려 주세요.`:`문서 본문(항목: ${name}, 해제 ${mb(originalSize)})이 비정상적으로 커서(크기·압축 비율 제한 초과) 처리할 수 없습니다. 한글에서 다시 저장해 올려 주세요.`);
+    if((total+=originalSize)>HWPX_LIMITS.expandedBytes)fail(`문서 전체를 풀면 ${mb(total)}로, 처리 한도(${mb(HWPX_LIMITS.expandedBytes)})를 넘습니다(마지막 항목: ${name}). 한글에서 그림을 압축하거나 줄여 다시 저장한 뒤 올려 주세요.`);
     const stub=SCRIPT_STUB.test(name);
-    if(!stub&&/(?:^|\/)(?:scripts?|javascript|activex|embeddings?|oleobjects?|_xmlsignatures|signatures?)(?:\/|\.)|\.(?:exe|dll|js|vbs|ps1|bat|cmd)$/i.test(name))fail(`실행 코드·임베디드 객체·서명이 포함된 HWPX는 지원하지 않습니다. (항목: ${name})`);
+    if(!stub&&/(?:^|\/)(?:scripts?|javascript|activex|embeddings?|oleobjects?|_xmlsignatures|signatures?)(?:\/|\.)|\.(?:exe|dll|js|vbs|ps1|bat|cmd|ole)$/i.test(name))fail(`실행 코드·임베디드 객체·서명이 포함된 HWPX는 지원하지 않습니다. (항목: ${name})`);
     if(localOffset+30>offset || u32(localOffset)!==0x04034b50 || u16(localOffset+8)!==method || u16(localOffset+6)!==flags)fail('ZIP 로컬 헤더가 일치하지 않습니다.');
     const localNameLength=u16(localOffset+26),localExtra=u16(localOffset+28),start=localOffset+30+localNameLength+localExtra;
     if(start+compressedSize>offset)fail('ZIP 데이터 범위를 벗어났습니다.');
@@ -96,6 +98,7 @@ export function readHwpxArchive(input,{fileName='서식.hwpx'}={}) {
   for(const entry of entries){
     let data;try{data=entry.method===0?bytes.slice(entry.start,entry.start+entry.compressedSize):inflateSync(bytes.subarray(entry.start,entry.start+entry.compressedSize),{out:new Uint8Array(entry.originalSize)});}catch{fail('HWPX 압축 데이터를 읽지 못했습니다.');}
     if(data.length!==entry.originalSize || crc32(data)!==entry.crc)fail('ZIP 크기 또는 CRC 검사가 실패했습니다.');
+    if(MEDIA_RE.test(entry.name)&&data.length>4&&((data[0]===0xd0&&data[1]===0xcf&&data[2]===0x11&&data[3]===0xe0)||(data[0]===0x50&&data[1]===0x4b&&data[2]===3&&data[3]===4)||(data[0]===0x7f&&data[1]===0x45&&data[2]===0x4c&&data[3]===0x46)||(data[0]===0x4d&&data[1]===0x5a)))fail(`실행 코드·임베디드 객체·서명이 포함된 HWPX는 지원하지 않습니다. (항목: ${entry.name})`);
     if(entry.stub&&!isScriptStub(data))fail(`실행 코드·임베디드 객체·서명이 포함된 HWPX는 지원하지 않습니다. (항목: ${entry.name})`);
     if(/\.(?:xml|hpf|rels)$/i.test(entry.name)) {
       const doc=parseXml(data);
