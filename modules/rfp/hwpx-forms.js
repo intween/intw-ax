@@ -2,6 +2,8 @@
  * 제안요청서 별지 서식 전용 채우기: 개인정보 동의서(서식9), 참여인력 이력사항 블록(서식5)과 공통 표 보정(행 삭제·높이 맞춤·예시 행).
  * hwpx.js의 XML 도구를 kit로 받는다(순환 import를 피하려고 함수 묶음으로 전달).
  */
+import { companyKeyOf } from './labels.js';
+
 const EXAMPLE = /△|○{2,}|0{4}\.0{2}\.0{2}|(?:^|[^\d,.])0{3,}(?:[,.]0{3})*(?!\d)|^\s*0{1,3}(?:,0{3})+\s*$|\(줄\s*추가\s*가능\)|㈜0000/;
 /** 서식의 예시 글('△△△사업 용역'·'00000사업 용역'·'(줄 추가 가능)')인가. 사업·성명 칸에만 쓴다. */
 export const isExampleText = text => EXAMPLE.test(String(text ?? ''));
@@ -331,5 +333,47 @@ export function createForms(kit) {
     if (!finance.length || finance.some(o => { const v = valueRight(items, o); return v && !norm(v.text); })) onMissing?.('company', 'finance');
     return n;
   }
-  return { isOverviewTable, fillOverview, isGeneralTable, fillGeneral, fitRow, removeRows, estimateHeight, isConsentTable, fillConsent, isResumeHeader, isCareerTable, fillResumes, norm, rowSpanOf };
+
+  // ───── 카드식 업체 서식(일반현황·현황조사서 등) 공통 채우기 (ROUND 7) ─────
+  const NO_DATA_KEYS = new Set(['founded', 'corpNo', 'bizNo', 'bizField', 'capital', 'homepage', 'history']);
+  const CONTACT_KEYS = new Set(['address', 'phone', 'fax', 'email']);
+  const FRAME_ONLY = /^[\s년월일~～∼\-부터까지()（）개월]+$/;
+  /** 비어 있는 사업기간 틀('  년  월 ～  년  월 (  년  개월)', '  년  월  일부터  년  월  일까지')에 날짜를 채운다. */
+  function periodFrame(frame, period) {
+    const ds = [...String(period || '').matchAll(/((?:19|20)\d{2})[.\-/]\s*(\d{1,2})(?:[.\-/]\s*(\d{1,2}))?/g)].map(m => ({ y: +m[1], m: +m[2], d: m[3] ? +m[3] : 0 }));
+    const t = norm(frame);
+    // 시작이 '계약체결일'이고 끝 날짜만 있으면 시작은 글로 적는다.
+    if (ds.length === 1 && /^\s*계약\s*체결일/.test(period || '')) { const e = ds[0]; return /개월/.test(t) && !/일/.test(t.replace('개월', '')) ? `계약체결일 ～ ${e.y}년 ${e.m}월` : `계약체결일부터 ${e.y}년 ${e.m}월 ${e.d || 1}일까지`; }
+    if (ds.length < 2) return '';
+    const [a, b] = [ds[0], ds.at(-1)];
+    const months = Math.max(1, (b.y - a.y) * 12 + (b.m - a.m) + (a.d && b.d && b.d >= a.d - 1 ? 1 : 1));
+    if (/개월/.test(t) && !/일/.test(t.replace('개월', ''))) return `${a.y}년 ${a.m}월 ～ ${b.y}년 ${b.m}월 (${months >= 12 && months % 12 === 0 ? `${months / 12}년` : `${months}개월`})`;
+    if (/일부터/.test(t) || (t.match(/일/g) || []).length >= 2) return `${a.y}년 ${a.m}월 ${a.d || 1}일부터 ${b.y}년 ${b.m}월 ${b.d || 1}일까지`;
+    return '';
+  }
+  /** 업체 일반현황류 서식인가: 업체명·대표자·법인등록번호·사업자등록번호·직원수 중 3개 이상. 조직도·인력 표로 오인하지 않는 데 쓴다. */
+  const isCompanyForm = grid => ['companyName', 'ceo', 'corpNo', 'bizNo', 'headcount'].filter(k => grid.flat().some(c => companyKeyOf(textOf(c)) === k)).length >= 3;
+  /** 라벨(업체명·대표자·인력현황·사업명·사업기간 등) 옆 빈 칸에 값을 넣는다. 값이 없는 업체 정보는 onMissing(key)로 알린다. */
+  function fillCompanyForm(table, { company, ceo, headcount, projectName, period, allowProject, onMissing, onWrote, done }) {
+    const items = cellList(gridFor(table)); if (!items) return 0;
+    const keyOfItem = o => companyKeyOf(o.text);
+    const keys = items.map(keyOfItem).filter(Boolean);
+    const companyForm = ['companyName', 'ceo', 'corpNo', 'bizNo', 'headcount'].filter(k => keys.includes(k)).length >= 3;
+    let n = 0; const seen = new Set();
+    for (const o of items) {
+      const key = keyOfItem(o); if (!key) continue;
+      const v = valueRight(items, o); if (!v || v === o) continue;
+      const blank = !norm(v.text), frame = !blank && FRAME_ONLY.test(v.text) && !/\d/.test(v.text);
+      if (!blank && !frame) continue;
+      const put = (text, field = 'name') => { setCellText(v.cell, text); done(v.cell, field); n++; onWrote?.(key); };
+      if (key === 'companyName' && blank && company) { if (norm(o.text) === norm('업체명영문')) continue; put(company); continue; }
+      if (key === 'ceo' && blank) { if (ceo) put(ceo); else if (!seen.has(key)) { seen.add(key); onMissing?.('company', 'ceo'); } continue; }
+      if (key === 'headcount' && blank) { if (headcount) put(`재직 ${headcount}명`); continue; }
+      if (key === 'projectName' && blank && allowProject && projectName) { put(projectName); continue; }
+      if (key === 'projectPeriod' && allowProject) { const text = periodFrame(frame ? v.text : '', period); if (text && (frame || blank)) put(text, 'period'); continue; }
+      if (blank && !seen.has(key) && (NO_DATA_KEYS.has(key) || (CONTACT_KEYS.has(key) && companyForm))) { seen.add(key); onMissing?.('company', 'co:' + key); }
+    }
+    return n;
+  }
+  return { isCompanyForm, fillCompanyForm, isOverviewTable, fillOverview, isGeneralTable, fillGeneral, fitRow, removeRows, estimateHeight, isConsentTable, fillConsent, isResumeHeader, isCareerTable, fillResumes, norm, rowSpanOf };
 }

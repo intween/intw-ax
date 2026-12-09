@@ -8,6 +8,7 @@
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import { inflateSync, strFromU8, strToU8, zipSync } from 'fflate';
 import { createForms, isExampleText } from './hwpx-forms.js';
+import { ALIASES, normalizeLabel } from './labels.js';
 
 const HP = 'http://www.hancom.co.kr/hwpml/2011/paragraph';
 const SECTION_RE = /^Contents\/section\d+\.xml$/;
@@ -16,19 +17,11 @@ export const HWPX_LIMITS = Object.freeze({ fileBytes: 10 * 1024 * 1024, expanded
 const SCRIPT_STUB=/^Scripts\/(?:header|source)Scripts\.js$/i,MEDIA_RE=/^(?:BinData\/|Preview\/PrvImage)(?!.*\.(?:xml|hpf|rels|js)$)/i;
 const mb=n=>`${(n/1048576).toFixed(n<10485760?1:0)}MB`;
 const isScriptStub=data=>{if(data.length>2048)return false;const utf16=data.length>1&&(data[1]===0||(data[0]===0xff&&data[1]===0xfe));const raw=new TextDecoder(utf16?'utf-16le':'utf-8').decode(data).replace(/^\ufeff/,'');if(/@/.test(raw))return false;const text=raw.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm,'');const rest=text.replace(/var\s+Documents\s*=\s*XHwpDocuments\s*;/g,'').replace(/var\s+Document\s*=\s*Documents\.Active_XHwpDocument\s*;/g,'').replace(/function\s+[A-Za-z_$][\w$]*\s*\(\s*[\w$,\s]*\)\s*\{\s*\}/g,'').replace(/[\s;]+/g,'');return rest==='';};
-const STAFF_FIELDS = [['_index','연번'],['assignment','구분(전담·참여)'],['division','부문·분야'],['company','업체명'],['companyPosition','소속(직위)'],['name','성명'],['department','부서'],['position','직위'],['employmentType','고용형태'],['education','학력 (학교·전공·학위)'],['educationMajorDegree','전공(학위)'],['educationSchool','최종학교'],['educationMajor','전공'],['educationDegree','학위'],['educationGraduationYear','졸업연도'],['careerYears','검증된 경력'],['employmentTenure','입사 후 근속'],['joinDate','입사일'],['role','담당업무'],['mainWork','주요 수행실적'],['capability','주요업무 수행능력'],['age','연령(만)'],['certificates','자격증'],['remark','비고(빈칸 유지)']];
+const STAFF_FIELDS = [['_index','연번'],['assignment','구분(전담·참여)'],['division','부문·분야'],['company','업체명'],['companyPosition','소속(직위)'],['name','성명'],['department','부서'],['position','직위'],['employmentType','고용형태'],['education','학력 (학교·전공·학위)'],['educationMajorDegree','전공(학위)'],['educationSchool','최종학교'],['educationMajor','전공'],['educationDegree','학위'],['educationGraduationYear','졸업연도'],['careerYears','검증된 경력'],['employmentTenure','입사 후 근속'],['joinDate','입사일'],['role','담당업무'],['mainWork','주요 수행실적'],['capability','주요업무 수행능력'],['age','연령(만)'],['certificates','자격증'],['rate','참여율'],['remark','비고(빈칸 유지)']];
 const PERF_FIELDS = [['_index','연번'],['taskName','사업·과업명'],['client','발주처'],['amount','계약금액'],['period','수행기간'],['startDate','시작일'],['endDate','종료일'],['description','수행내용'],['year','수행연도'],['share','참여지분'],['field','분야'],['evidenceVerified','증빙 확인'],['clientType','발주처 구분(공공기관)'],['status','완료여부(이행완료)'],['nature','용역성격(제목으로 추정)'],['remark','비고(빈칸 유지)']];
 export const HWPX_FIELDS = Object.freeze({ staff: STAFF_FIELDS.map(([value,label])=>({value,label})), performance: PERF_FIELDS.map(([value,label])=>({value,label})) });
-const ALIASES = {
-  staff: {
-    _index:['연번','번호','순번','no'], assignment:['구분','전담여부','전담구분','참여구분'], division:['부문','분야','참여부문','담당부문','소속부문'], company:['업체명','회사명','소속기관','소속회사','소속사','업체','기관명','참여업체'], companyPosition:['소속직위','소속및직위','소속직급','소속직책'], name:['성명','이름','참여자명','인력명','참여인력'], department:['소속','부서','소속부서','근무처'], position:['직위','직급','직책'], employmentType:['고용형태','근무형태','상근여부'], education:['최종학력','학력','학력사항'], educationMajorDegree:['최종학력전공학위','전공학위','전공및학위','학위전공'], educationSchool:['출신학교','학교','최종학교'], educationMajor:['전공','학과','전공분야'], educationDegree:['학위'], educationGraduationYear:['졸업연도','졸업년도'], careerYears:['경력','경력기간','총경력','실무경력','경력년수','경력연수','근무경력','해당분야근무경력','경력사항','총근무경력','총경력기간'], employmentTenure:['근속기간','재직기간','근속연수'], joinDate:['입사일','입사년월일','입사일자'], role:['담당업무','역할','참여분야','담당분야','수행업무','업무','본사업참여임무','참여임무'], age:['연령','나이','만나이'], certificates:['자격증','자격사항','보유자격'], remark:['비고'], capability:['주요업무수행능력','업무수행능력','수행능력','주요업무능력','주요수행능력'], mainWork:['주요업무경력','주요용역수행실적','주요수행실적','주요경력','참여실적','주요실적','주요참여실적','유사용역수행실적'],
-  },
-  performance: {
-    _index:['연번','번호','순번','no'], taskName:['과업명','사업명','용역명','계약건명','실적명','사업내용','용역과업명'], client:['발주처','발주기관','수요기관','계약기관','발주자','주관기관'], amount:['계약금액','계약액','사업비','용역비','금액','수행금액'], period:['계약기간','수행기간','용역기간','사업기간','이행기간'], startDate:['착수일','시작일','계약일자','계약일'], endDate:['완료일','종료일','준공일'], description:['용역개요','사업개요','주요내용','과업개요','수행내용'], clientType:['구분','발주처구분','발주기관구분','계약구분','수요처구분','발주유형'], remark:['비고'], year:['수행연도','사업연도','연도'], share:['지분율','참여지분','분담비율'], field:['분야','사업분야'], evidenceVerified:['증빙확인','증빙여부'], status:['완료여부','이행여부','수행상태'], nature:['용역성격','사업성격','용역구분','과업성격'],
-  },
-};
 const FORBIDDEN_LABEL = /생년월|생일|주민등록|주민번호|개인연락처|휴대폰|휴대전화|핸드폰|집주소|자택주소|개인주소|주소|전화번호|연락처|이메일|email|전자우편|계좌|급여|연봉|보수|비밀번호|비상연락|긴급연락|혈액형|성별|종교|병역|건강|장애정보/;
-export const normalizeLabel = value => String(value ?? '').toLowerCase().replace(/[\s()（）:：.\-_/]/g,'');
+export { normalizeLabel };
 export const isBlankCell = value => /^[\s\-–—_.·]*$/.test(String(value ?? ''));
 export const isForbiddenHwpxLabel = value => { const label = normalizeLabel(value); return label.length > 0 && label.length <= 24 && FORBIDDEN_LABEL.test(label); };
 // Values that look like real personal data (RRN, phone, e-mail, account). Labels and sentences are not values.
@@ -114,7 +107,25 @@ export function readHwpxArchive(input,{fileName='서식.hwpx'}={}) {
 }
 const crcTable=Uint32Array.from({length:256},(_,i)=>{let n=i;for(let bit=0;bit<8;bit++)n=(n&1)?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
 function crc32(data){let crc=0xffffffff;for(const byte of data)crc=crcTable[(crc^byte)&255]^(crc>>>8);return (crc^0xffffffff)>>>0;}
-function topTables(document){return descendants(document,'tbl',true);}
+// 서식 전체를 감싼 한 칸짜리 겉 틀 표(1열·3행 이하) 안의 표도 한 표로 센다(문서 순서: 겉 틀 → 안쪽 표). 데이터 칸 속의 작은 표는 세지 않는다.
+/** 표의 서식 이름: 가까운 앞 문단의 '[별지 N호 서식]'과 표 첫 줄의 제목('제안업체 일반현황'). */
+function formTitleOf(table,grid){
+  const first=grid[0],head=first&&first.length===1?textOf(first[0]).trim():'';
+  let top=table;while(top&&top.parentNode&&localName(top.parentNode)!=='sec')top=top.parentNode;
+  let ref='';
+  for(let node=top?.previousSibling,seen=0;node&&seen<8&&!ref;node=node.previousSibling){
+    if(node.nodeType!==1)continue;seen++;
+    const t=descendants(node,'t',true).map(x=>x.textContent||'').join('').replace(/\s+/g,' ').trim(),m=/(별지\s*(?:서식\s*)?\d+\s*호(?:\s*서식)?|서식\s*\d+(?:-\d+)?)/.exec(t);
+    if(m&&t.length<=60)ref=m[1].replace(/\s+/g,' ');
+  }
+  return [ref,head&&head.length<=30?head:''].filter(Boolean).join(' ');
+}
+function isFrameTable(table){const trs=children(table,'tr');return trs.length>0&&trs.length<=3&&trs.every(tr=>children(tr,'tc').length===1)&&descendants(table,'tbl',true).length>0;}
+function topTables(document){
+  const out=[],walk=table=>{out.push(table);if(isFrameTable(table))for(const tc of descendants(table,'tc',true))for(const inner of descendants(tc,'tbl',true))walk(inner);};
+  for(const table of descendants(document,'tbl',true))walk(table);
+  return out;
+}
 function gridFor(table){return children(table,'tr').map(tr=>children(tr,'tc'));}
 const prefixAliases=Object.fromEntries(Object.entries(aliasMaps).map(([kind,map])=>[kind,Object.entries(map).filter(([label])=>label.length>=3).sort((a,b)=>b[0].length-a[0].length)]));
 function matchField(text,kind){
@@ -446,6 +457,7 @@ function safeValue(record,field,kind,index,opts={}){
     return rule(String(record.taskName||''))||rule(String(record.field||''))||'운영';
   }
   if(field==='remark')return '';
+  if(field==='rate'){const n=Number(record.rate);return `${Number.isFinite(n)&&n>0&&n<=100?n:100}%`;}
   if(field==='age')return Number.isFinite(record.age)&&record.age>=0&&record.age<120?`만 ${record.age}세`:'';
   if(field==='certificates'){const c=Array.isArray(record.certificates)?record.certificates.join(', '):typeof record.certificates==='string'?record.certificates:'';return c.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').trim().slice(0,200);}
   if(field==='period'){const r=periodText(record,opts.periodFormat);if(r)return r;const y=/(?:^|\D)((?:19|20)\d{2})(?:\D|$)/.exec(String(record.year??''));if(y)return y[1];}
@@ -803,16 +815,17 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
     variants.set(key,out);return out;
   };
   const glyphWidth=ch=>/[.,:;'!|]/.test(ch)?0.3:/[()\-~]/.test(ch)?0.4:ch===' '?0.35:ch.charCodeAt(0)<256?0.58:1;
-  // 짧은 값(이름·직위·연령·날짜 등)만 한 줄에 들어가게 줄인다: 장평 80%·자간 -10%, 그래도 안 되면 글자 크기(8pt까지). 8pt 아래로는 줄이지 않고,
-  // 안 들어가면 그대로 두어 줄바꿈한다. 한 칸의 모든 문단이 같은 모양을 쓴다(첫 줄만 작아지는 일 없음). 사업명·발주처 같은 긴 글은 줄이지 않는다.
-  const SHRINK_FIELDS=new Set(['name','age','position','careerYears','clientType','division','department','education','educationMajorDegree','educationSchool','educationMajor','capability','mainWork','participation','participationPeriod','rate','role','org','orgLabel','orgCard']);
+  // 글자 크기 정책(ROUND 7): 기본은 줄이지 않고 행 높이를 늘리며 단어 단위로 줄바꿈한다. 정말 한 줄이어야 하는 짧은 값(이름·직위·날짜·연령·금액·참여율)만
+  // 한 줄에 들어가게 줄이되 하한은 9pt·장평 90%다. 서식 예시 글자가 9pt보다 작아도 9pt로 올린다. 학력·담당업무·조직도 상자 같은 긴 글은 줄이지 않는다.
+  const MIN_PT=900;
+  const SHORT_FIELDS=new Set(['name','age','position','careerYears','clientType','division','department','rate','participationPeriod','participation','status','amount','_index']);
   const FREE_FIELDS=new Set(['taskName','client','nature','careerPeriod','period']);
   const freeGroups=new Map();
   // 같은 열은 글자 크기를 하나로: 줄여야 하는 칸이 있으면 그 크기(8pt 하한), 아니면 열 안에서 가장 큰 크기. 예시 행의 작은 글자가 남는 일을 막는다.
   const flushFree=()=>{
     for(const byCol of freeGroups.values())for(const g of byCol.values()){
       const runs=g.cells.flatMap(paras=>paras.flatMap(x=>x.runs)).filter(run=>run.getAttribute('charPrIDRef')!=null);
-      const target=g.size||Math.max(...runs.map(run=>charHeightOf(run.getAttribute('charPrIDRef'))||0));
+      const target=Math.max(g.size||Math.max(...runs.map(run=>charHeightOf(run.getAttribute('charPrIDRef'))||0)),MIN_PT);
       if(!target)continue;
       for(const run of runs){const id=run.getAttribute('charPrIDRef');if((charHeightOf(id)||0)!==target)run.setAttribute('charPrIDRef',variantChar(id,100,0,target));}
     }
@@ -829,27 +842,25 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       // 사업명·발주처: 단어 단위로 줄바꿈하되, 한 단어가 칸보다 길어 음절 중간에서 끊길 때만 글자 크기를 8pt까지 줄인다(장평은 그대로).
       const ids0=new Set(paras.flatMap(x=>x.runs.map(run=>run.getAttribute('charPrIDRef'))));
       if(ids0.size!==1||ids0.has(null))return;
-      const idf=[...ids0][0],hf=charHeightOf(idf)||1000;if(hf<=800)return;
+      const idf=[...ids0][0],hf0=charHeightOf(idf)||1000,hf=Math.max(hf0,MIN_PT);
       const longest=hh=>Math.max(...paras.flatMap(x=>(/Period$|^period$/.test(field)?[x.text]:x.text.split(/\s+/)).map(w=>[...w].reduce((sum,ch)=>sum+glyphWidth(ch)*hh,0))));
-      const size=longest(hf)<=inner*0.93?hf:([Math.round(hf*0.9),800].filter(hh=>hh<hf).find(hh=>longest(hh)<=inner*0.93)||Math.min(800,hf));
+      const size=longest(hf)<=inner*0.93?hf:([Math.round(hf*0.9),MIN_PT].filter(hh=>hh<hf&&hh>=MIN_PT).find(hh=>longest(hh)<=inner*0.93)||Math.min(MIN_PT,hf));
       // 같은 표의 같은 열은 한 글자 크기를 쓴다: 여기서는 필요한 크기만 모아 두고, 표 채우기가 끝난 뒤 열마다 가장 작은 크기로 맞춘다.
       let tb=cell.parentNode;while(tb&&!(tb.nodeType===1&&localName(tb)==='tbl'))tb=tb.parentNode;
       const col=children(cell,'cellAddr')[0]?.getAttribute('colAddr')??'';
       if(!freeGroups.has(tb))freeGroups.set(tb,new Map());
       const byCol=freeGroups.get(tb);if(!byCol.has(col))byCol.set(col,{cells:[],size:null});
-      const g=byCol.get(col);g.cells.push(paras);if(longest(hf)>inner*0.93)g.size=Math.min(g.size??Infinity,size);
+      const g=byCol.get(col);g.cells.push(paras);if(longest(hf)>inner*0.93)g.size=Math.min(g.size??Infinity,size);g.floor=Math.max(g.floor||0,hf0<MIN_PT?MIN_PT:0);
       return;
     }
-    if(paras.some(x=>x.text.length>22))return;
     const ids=new Set(paras.flatMap(x=>x.runs.map(run=>run.getAttribute('charPrIDRef'))));
     if(ids.size!==1||ids.has(null))return;
-    const id0=[...ids][0],h=charHeightOf(id0)||1000;
-    if(h<=800)return;
-    // 글자 크기를 먼저 줄이고(8pt까지), 그다음에 장평·자간을 조금씩 줄인다(장평 80%·자간 -10%가 하한).
-    const steps=[[100,0,h],[100,0,Math.round(h*0.9)],[100,0,800],[90,-5,800],[80,-10,800],[80,-10,h],[80,-10,Math.round(h*0.9)]].filter(([,,hh],i)=>i===0||hh<=h);
+    const id0=[...ids][0],h=charHeightOf(id0)||1000,base=Math.max(h,MIN_PT);
+    // 짧은 값은 글자 크기를 먼저 줄이고(9pt까지) 그다음 장평을 90%까지 줄여 한 줄에 맞춘다. 그래도 안 들어가면 줄이지 않고(9pt 미만이던 글자만 9pt로) 줄바꿈한다.
+    const steps=SHORT_FIELDS.has(field)&&!paras.some(x=>x.text.length>22)?[[100,0,base],[100,0,Math.round(base*0.9)],[100,0,MIN_PT],[90,0,MIN_PT]].filter(([,,hh],i)=>i===0||(hh<base&&hh>=MIN_PT)):[[100,0,base]];
     const fits=([r,sp,hh])=>paras.every(x=>[...x.text].reduce((sum,ch)=>sum+glyphWidth(ch)*hh*r/100+hh*sp/100,0)<=inner*0.93);
-    const pick=steps.find(fits);
-    if(!pick||pick===steps[0])return;
+    const pick=steps.find(fits)||steps[0];
+    if(pick[0]===100&&pick[2]===h)return;
     for(const x of paras)for(const run of x.runs){const id=run.getAttribute('charPrIDRef');if(id!=null)run.setAttribute('charPrIDRef',variantChar(id,pick[0],pick[1],pick[2]));}
   };
   // 양쪽 정렬 칸은 글자 사이가 벌어지므로, 채운 칸의 문단은 왼쪽(또는 지정) 정렬·단어 단위 줄바꿈 문단 모양 복사본을 쓴다. 가운데·오른쪽 칸은 그대로.
@@ -918,13 +929,18 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
         return;
       }
       if(forms.isResumeHeader(grid)||forms.isCareerTable(grid))return;
+      // 라벨 옆 빈 칸을 채우는 업체 서식 공통 규칙(업체명·대표자·인력현황·사업명·사업기간). 인력·실적 표(반복형)는 제외.
+      if(mapping.mode!=='repeat'||mapping.kind==='unknown'){
+        const title=formTitleOf(table,grid),ceo=staff.find(p=>/대표이사/.test(p.position||''))||staff.find(p=>/대표/.test(p.position||''));
+        if(staff.length||projectName||period)forms.fillCompanyForm(table,{company:staff.find(p=>p.company)?.company||'',ceo:ceo?.name||'',headcount:staff.length,projectName,period,allowProject:mapping.kind==='unknown',onMissing:(pid,field)=>{if(!missingList.some(m=>m.id===`company:${title||id}`&&m.field===field))missingList.push({id:`company:${title||id}`,field,form:title||id});},done:doneStyle});
+      }
       // 쓴 칸을 산출물 재열기 검증 목록에 남긴다. 값은 칸의 실제 글(여러 줄이면 이어 붙인 글)로 적는다.
       const record=(cell,field,kind,recordId)=>{writes.push({cell,sectionName,field,value:textOf(cell),kind,recordId});report.filledCells++;sectionChanged=true;};
       const clearedCells=new Set();
       const orgWrite=(slot,content,item,field)=>{const ok=typeof content==='function'?content(slot.cell):setCellLines(slot.cell,content);if(!ok)return false;if(field==='orgClear')clearedCells.add(slot.cell);if(field!=='orgClear'&&field!=='orgClearLabel'){darken(slot.cell);if(field==='orgUnit'){alignCell(slot.cell,'CENTER');fitCell(slot.cell,'orgLabel');}else{alignCell(slot.cell);fitCell(slot.cell,field);}}record(slot.cell,field,'staff',item?recordKey(item,staff.indexOf(item)):'org');return true;};
       // 조직도 표(PM·부문 상자가 있는 표)는 조직도 규칙으로만 채운다. 라벨 옆 빈칸에 카드식으로 값을 넣지 않는다.
       // 카드식(pairs) 표는 부문 상자나 자리표시가 있어야 조직도로 본다(사업책임자 카드의 빈칸과 구분).
-      const orgTable=(mapping.kind==='unknown'||mapping.mode==='pairs')&&orgSlots(grid).some(slot=>slot.label&&(mapping.kind==='unknown'||slot.type==='unit'||!slot.blank));
+      const orgTable=!forms.isCompanyForm(grid)&&(mapping.kind==='unknown'||mapping.mode==='pairs')&&orgSlots(grid).some(slot=>slot.label&&(mapping.kind==='unknown'||slot.type==='unit'||!slot.blank));
       if(orgTable){
         if(staff.length&&team){
           const grown=expandOrg(table,grid,team,staff);

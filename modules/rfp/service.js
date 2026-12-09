@@ -1,5 +1,6 @@
 /** API 라우트가 호출하는 액션 모음. 요청 파싱·검증·응답 형태를 한곳에 둔다(테스트 가능). */
 import { analyzeHwpx, fillHwpx, orgLayout, periodText } from './hwpx.js';
+import { normalizeLabel } from './labels.js';
 import { extractSubmissionRequirements } from './requirements.js';
 import { extractText } from './text.js';
 import { compareTexts } from './compare.js';
@@ -32,17 +33,23 @@ const b64 = bytes => Buffer.from(bytes).toString('base64');
 /** 사업 성격(분야) 판정용: 파일 이름과 본문 머리말. */
 const topicOf = (name, text) => [String(name || '').replace(/\.(hwpx?|pdf)$/i, '').replace(/제안\s*요청서/g, ' ').trim(), String(text || '').split(/\n/).slice(0, 6).join(' ').slice(0, 200)].filter(Boolean).join(' ');
 
+const HEADER_LIKE = /^(?:참여|사업|계약|수행|담당|발주)?(?:기간|금액|내용|개요|업무|기관|처|율|명)(?:\(|$|\/)|^(?:구분|비고|연번|성명|직위|소속)/;
 /** 제안요청서 본문에서 사업명. '사업명' 칸 다음 줄 → 「…」 인용 → 파일 이름 순. */
 export function projectNameOf(text, name = '') {
   const lines = String(text || '').split('\n').map(l => l.trim()).filter(Boolean);
   const clean = v => String(v || '').replace(/[「」『』]/g, '').replace(/\s+/g, ' ').trim();
   const squash = l => l.replace(/\s/g, '');
-  // '사 업 명 : 이름'·'사 업 명이름주관기관…'·'사 업 명' 다음 줄.
+  // 표지 제목: 맨 앞 줄의 '2027년 ○○ 행사대행용역 제안요청서'.
+  const cover = lines.slice(0, 8).map(l => clean(l)).find(l => /(?:19|20)\d{2}\s*년/.test(l) && /제안\s*요청서\s*$/.test(l) && l.replace(/제안\s*요청서\s*$/, '').trim().length >= 8);
+  if (cover) return cover.replace(/\s*제안\s*요청서\s*$/, '').slice(0, 150);
+  // '사 업 명 : 이름'·'사 업 명이름주관기관…'·'사 업 명' 다음 줄. 표 머리글 줄(기간·금액·발주처…)은 이름이 아니다.
+  const tableDump = v => v.length > 70 || (squash(v).match(/기간|금액|발주처|완료여부|비고|구분|연번|성명|직위/g) || []).length >= 2 || HEADER_LIKE.test(squash(v));
   for (const [i, l] of lines.entries()) {
     if (!/^사\s*업\s*명/.test(l)) continue;
     const rest = clean(l.replace(/^사\s*업\s*명\s*[:：]?\s*/, '').replace(/\s*주\s*관\s*기\s*관.*$/, ''));
-    if (rest.length >= 6 && !/^(?:칭|기간|금액|비|내용|명|및|등|은|는|이|가|을|를|의)(?:\s|$)|^(?:칭|기간|금액|비|내용|명)/.test(rest) && !/(?:\.{3,}|…)\s*\d*$|(?:입니다|한다|된다|있다)\.?$/.test(rest)) return rest.slice(0, 150);
-    if (squash(l).replace(/[:：]/g, '') === '사업명' && lines[i + 1] && clean(lines[i + 1]).length >= 4) return clean(lines[i + 1]).slice(0, 150);
+    if (rest.length >= 6 && !tableDump(rest) && !/^(?:칭|기간|금액|비|내용|명|및|등|은|는|이|가|을|를|의)(?:\s|$)|^(?:칭|기간|금액|비|내용|명)/.test(rest) && !/(?:\.{3,}|…)\s*\d*$|(?:입니다|한다|된다|있다)\.?$/.test(rest)) return rest.slice(0, 150);
+    const next = clean(lines[i + 1]);
+    if (squash(l).replace(/[:：]/g, '') === '사업명' && next.length >= 6 && !tableDump(next)) return next.slice(0, 150);
   }
   // 따옴표 인용: 사업·용역·행사처럼 사업 이름다운 것 중 가장 자주 나온 것(규정·법령 이름은 제외).
   const quotes = lines.flatMap(l => [...l.matchAll(/[「『]([^」』]{6,120})[」』]/g)].map(m => clean(m[1]))).filter(q => /용역|사업|행사|운영|대행/.test(q) && !/규정|법률|시행령|지침|조례|고시|훈령|규칙/.test(q));
@@ -52,7 +59,7 @@ export function projectNameOf(text, name = '') {
 }
 /** 사업기간 글을 '계약체결일 ~ 2027.1.31.'·'2027.1.1. ~ 2027.12.31.' 꼴로. '2027년 1월 1일부터 12월 31일까지 (12개월)'도 읽는다. */
 const periodClean = raw => {
-  const src = String(raw || '').replace(/[∼～]/g, '~').replace(/\([^)]*\)/g, ' ').trim();
+  const src = String(raw || '').replace(/[∼～]/g, '~').replace(/(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})(\.?)/g, '$1.$2.$3$4').replace(/\([^)]*\)/g, ' ').trim();
   let t = src;
   const year = Number(/(\d{4})\s*년/.exec(t)?.[1]);
   t = t.replace(/(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/g, '$1.$2.$3.').replace(/부터\s*(?=[\d~])/g, ' ~ ').replace(/까지/g, '');
@@ -64,17 +71,17 @@ const periodClean = raw => {
 /** 사업기간. 서식 안의 '사업기간 년 월 일부터' 같은 빈 틀은 건너뛰고 숫자가 든 것만 쓴다. 없으면 빈 글. */
 export function periodOf(text) {
   const all = String(text || ''), lines = all.split('\n').map(l => l.trim()).filter(Boolean);
-  const found = [...all.matchAll(/사업\s*기간\s*[:：]\s*([^\n]{4,60})/g)].map(m => m[1]);
-  lines.forEach((l, i) => { if (/^사업\s*기간$/.test(l) && lines[i + 1]) found.push(lines[i + 1]); });
+  const found = [...all.matchAll(/(?:사업|과업|용역|계약|수행)\s*(?:수행\s*)?기간\s*[:：]\s*([^\n]{4,60})/g)].map(m => m[1]);
+  lines.forEach((l, i) => { if (/^(?:사업|과업|용역|계약|수행)\s*기간$/.test(l) && lines[i + 1]) found.push(lines[i + 1]); });
   const raw = found.find(v => /\d/.test(v) && !/년\s*월\s*일/.test(v));
   return periodClean(raw).slice(0, 60);
 }
-const FIELD_LABEL = { ceo: '대표자(선택한 인력 중 대표이사 없음)', founded: '설립년도', finance: '재무 현황(자본금·매출액·순이익)', age: '연령', phone: '휴대전화', email: '이메일', certificates: '자격증', education: '학력', educationGraduate: '학력', careerYears: '해당분야 근무경력', career: '경력(채울 실적 없음)', department: '소속', position: '직위', amount: '계약금액', client: '발주처', period: '사업기간', taskName: '사업명', participation: '참여구분', participationPeriod: '사업참여기간', capability: '주요업무 수행능력', role: '담당업무' };
+const FIELD_LABEL = { ceo: '대표자(선택한 인력 중 대표이사 없음)', founded: '설립년도', finance: '재무 현황(자본금·매출액·순이익)', age: '연령', phone: '휴대전화', email: '이메일', certificates: '자격증', education: '학력', educationGraduate: '학력', careerYears: '해당분야 근무경력', career: '경력(채울 실적 없음)', department: '소속', position: '직위', amount: '계약금액', client: '발주처', period: '사업기간', taskName: '사업명', participation: '참여구분', participationPeriod: '사업참여기간', capability: '주요업무 수행능력', role: '담당업무', ceo: '대표자(선택한 인력 중 대표이사 없음)', 'co:founded': '회사 설립일', 'co:corpNo': '법인등록번호', 'co:bizNo': '사업자등록번호', 'co:bizField': '사업분야', 'co:capital': '자본금', 'co:homepage': '홈페이지 주소', 'co:history': '주요연혁', 'co:address': '주소', 'co:phone': '전화번호', 'co:fax': 'FAX 번호', 'co:email': 'E-mail' };
 /** 채우지 못해 빈칸으로 둔 값을 사람별로 묶어 '확인할 것' 글로. */
 export function checksOf(missing, staff, performance, notes) {
   const who = new Map([['company', '별지 3호 일반현황'], ...staff.map(p => [String(p.id), p.name]), ...performance.map(p => [String(p.id), p.taskName])]);
   const by = new Map();
-  for (const m of missing || []) { if (!FIELD_LABEL[m.field]) continue; const set = by.get(m.id) || new Set(); set.add(FIELD_LABEL[m.field]); by.set(m.id, set); }
+  for (const m of missing || []) { if (!FIELD_LABEL[m.field]) continue; const set = by.get(m.id) || new Set(); set.add(FIELD_LABEL[m.field]); by.set(m.id, set); if (m.form) who.set(String(m.id), m.form); }
   const out = [...by].map(([id, set]) => `${who.get(String(id)) || '항목'}: ${[...set].join(', ')} — 비워 두었습니다`);
   if (notes?.age) out.unshift('연령: 생년월일을 읽을 수 있는 권한(관리자)이 없거나 명부에 생년월일이 없어 비워 두었습니다.');
   if (notes?.phone) out.push('휴대전화: 명부에 없는 인원이 있어 비워 두었습니다.');

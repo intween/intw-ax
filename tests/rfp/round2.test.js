@@ -212,8 +212,9 @@ test("ROUND 3: 좁은 칸 짧은 값은 장평·자간·글자 크기를 줄여 
   // 칸 폭 3000 안쪽에 '합성성균관대학교'(8자)는 그대로는 안 들어간다.
   const out = fillHwpx(bytes, { staff: [who] });
   const header = headerXml(out.bytes);
-  assert.match(header, /<hh:ratio hangul="80"/, "장평 80% 글자모양 복사본");
-  assert.match(header, /<hh:spacing hangul="-10"/);
+  // ROUND 7: 학력 같은 긴 글은 줄이지 않고 줄바꿈한다(장평 80%·자간 -10% 복사본을 만들지 않는다).
+  assert.doesNotMatch(header, /<hh:ratio hangul="80"/, "긴 글은 장평을 줄이지 않는다");
+  assert.doesNotMatch(header, /<hh:spacing hangul="-10"/);
   const sec = sectionXml(out.bytes);
   const paras = [...sec.matchAll(/<hp:t>(합성성균관대학교|글로벌창업전공\(석사\))<\/hp:t>/g)].map(m => m[1]);
   assert.deepEqual(paras, ["합성성균관대학교", "글로벌창업전공(석사)"], "학교 / 전공(학위) 두 줄");
