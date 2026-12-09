@@ -248,6 +248,16 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
     setNotice(`인력 ${selection.staff.length}명, 실적 ${selection.performance.length}건을 선택했습니다. 요건 충족 여부와 제출 건수를 검토해 주세요.`);
     return recommendation;
   });
+  // 표 분류기 제안: 확인 필요 표 하나를 인력·실적 표로 지정한다(기존 매핑 JSON이 있으면 그 위에, 없으면 분석 결과 위에 한 표만 바꿈).
+  const useSuggestion = table => {
+    let base;
+    try { base = mapping.trim() ? JSON.parse(mapping) : null; } catch { base = null; }
+    base ||= analysis.analysis.tables.map(({ id, kind, mode, headerRow, columns, pairs }) => ({ id, kind, mode, headerRow, columns, pairs }));
+    const { kind, mode, headerRow, columns, pairs } = table.suggestion;
+    setMapping(JSON.stringify(base.map(item => item.id === table.id ? { id: table.id, kind, mode, headerRow, columns, pairs } : item), null, 2));
+    apply.setResult(null);
+    setNotice(`${table.id} 표를 ${table.suggestion.label} 표로 채우도록 지정했습니다. '채우기 검증'으로 확인하세요.`);
+  };
   // 채운 서식은 HWPX로 작업함에 남긴다(PDF로 받았어도 이어서 고칠 수 있게).
   const keepForm = (bytes, name, count = perf.length) => formSaver.save({ kind: 'form', data: bytes, name, note: `제안요청서 ${template.name} · 인력 ${staff.length}명 · 실적 ${count}건` });
   // format: 'hwpx'는 채운 파일 그대로, 'pdf'는 채운 HWPX를 이 브라우저에서 쪽 이미지 PDF로 바꿔 내려받는다.
@@ -386,7 +396,8 @@ function FillTab({ candidates, previous, remember, handoff, onContinue }) {
         <div className="table-wrap"><table><thead><tr><th>표 ID</th><th>종류</th><th>방식</th><th>빈 자리</th><th>확인 사항</th></tr></thead><tbody>
           {analysis.analysis.tables.map(table => <tr key={table.id}><td>{table.id}</td>
             <td>{{ staff: '인력', performance: '실적', unknown: '확인 필요' }[table.kind]}</td>
-            <td>{table.mode === 'pairs' ? '라벨형' : '반복표'}</td><td>{table.availableRows}</td><td>{table.warnings.join(' ')}</td></tr>)}
+            <td>{table.mode === 'pairs' ? '라벨형' : '반복표'}</td><td>{table.availableRows}</td>
+            <td>{table.warnings.join(' ')}{table.suggestion && <> <button type="button" onClick={() => useSuggestion(table)} disabled={busy}>이 표를 {table.suggestion.label} 표로 채우기</button></>}</td></tr>)}
         </tbody></table></div>
         {!!analysis.requirements.forms.length && <ul>{analysis.requirements.forms.map(form => <li key={form.number + form.title}>{form.title} · {form.label}</li>)}</ul>}
         {!!analysis.requirements.requirements.length && <ul>{analysis.requirements.requirements.map(req => <li key={req.text}>{req.text}</li>)}</ul>}

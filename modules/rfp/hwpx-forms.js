@@ -393,7 +393,15 @@ export function createForms(kit) {
       if (key === 'headcount' && blank) { if (headcount) put(`재직 ${headcount}명`); continue; }
       if (key === 'projectName' && blank && allowProject && projectName) { put(projectName); continue; }
       if (key === 'projectPeriod' && allowProject) { const text = periodFrame(frame ? v.text : '', period); if (text && (frame || blank)) put(text, 'period'); continue; }
-      if (blank && !seen.has(key) && (NO_DATA_KEYS.has(key) || (CONTACT_KEYS.has(key) && companyForm))) { seen.add(key); onMissing?.('company', 'co:' + key); }
+      if ((blank || frame) && !seen.has(key) && (NO_DATA_KEYS.has(key) || (CONTACT_KEYS.has(key) && companyForm))) { seen.add(key); onMissing?.('company', 'co:' + key); }
+    }
+    // 한 칸 안의 '업체명 :'·'대표자 : (인)' 같은 줄 안 라벨(사용인감계·위임장 아래쪽 등). 뒤가 비어 있을 때만 값을 이어 쓴다.
+    for (const p of descendants(table, 'p', true)) {
+      const t = paraText(p), m = /^(\s*[^:：\d]{1,12}?)\s*([:：])\s*((?:\(\s*인\s*\)|\(\s*서명\s*\)|\(\s*날인\s*\)|㊞)?)\s*$/.exec(t);
+      if (!m) continue;
+      const key = companyKeyOf(m[1]); if (key !== 'companyName' && key !== 'ceo') continue;
+      const value = key === 'companyName' ? company : ceo; if (!value) continue;
+      setParaText(p, `${m[1].trimEnd()} ${m[2]} ${value}${m[3] ? `  ${m[3]}` : ''}`); dropLineLayout(p.parentNode); n++; onWrote?.(key);
     }
     return n;
   }

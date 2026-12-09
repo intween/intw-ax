@@ -76,13 +76,16 @@ export function periodOf(text) {
   const raw = found.find(v => /\d/.test(v) && !/년\s*월\s*일/.test(v));
   return periodClean(raw).slice(0, 60);
 }
-const FIELD_LABEL = { ceo: '대표자(선택한 인력 중 대표이사 없음)', founded: '설립년도', finance: '재무 현황(자본금·매출액·순이익)', age: '연령', phone: '휴대전화', email: '이메일', certificates: '자격증', education: '학력', educationGraduate: '학력', careerYears: '해당분야 근무경력', career: '경력(채울 실적 없음)', department: '소속', position: '직위', amount: '계약금액', client: '발주처', period: '사업기간', taskName: '사업명', participation: '참여구분', participationPeriod: '사업참여기간', capability: '주요업무 수행능력', role: '담당업무', ceo: '대표자(선택한 인력 중 대표이사 없음)', 'co:founded': '회사 설립일', 'co:corpNo': '법인등록번호', 'co:bizNo': '사업자등록번호', 'co:bizField': '사업분야', 'co:capital': '자본금', 'co:homepage': '홈페이지 주소', 'co:history': '주요연혁', 'co:address': '주소', 'co:phone': '전화번호', 'co:fax': 'FAX 번호', 'co:email': 'E-mail', 'co:orgchart': '회사 전체 조직도(자동으로 채우지 않음)' };
+const FIELD_LABEL = { ceo: '대표자(선택한 인력 중 대표이사 없음)', founded: '설립년도', finance: '재무 현황(자본금·매출액·순이익)', age: '연령', phone: '휴대전화', email: '이메일', certificates: '자격증', education: '학력', educationGraduate: '학력', careerYears: '해당분야 근무경력', career: '경력(채울 실적 없음)', department: '소속', position: '직위', amount: '계약금액', client: '발주처', period: '사업기간', taskName: '사업명', participation: '참여구분', participationPeriod: '사업참여기간', capability: '주요업무 수행능력', role: '담당업무', description: '사업개요', ceo: '대표자(선택한 인력 중 대표이사 없음)', 'co:founded': '회사 설립일', 'co:corpNo': '법인등록번호', 'co:bizNo': '사업자등록번호', 'co:bizField': '사업분야', 'co:capital': '자본금', 'co:homepage': '홈페이지 주소', 'co:history': '주요연혁', 'co:address': '주소', 'co:phone': '전화번호', 'co:fax': 'FAX 번호', 'co:email': 'E-mail', 'co:orgchart': '회사 전체 조직도(자동으로 채우지 않음)' };
 /** 채우지 못해 빈칸으로 둔 값을 사람별로 묶어 '확인할 것' 글로. */
 export function checksOf(missing, staff, performance, notes) {
   const who = new Map([['company', '별지 3호 일반현황'], ...staff.map(p => [String(p.id), p.name]), ...performance.map(p => [String(p.id), p.taskName])]);
   const by = new Map();
-  for (const m of missing || []) { if (!FIELD_LABEL[m.field]) continue; const set = by.get(m.id) || new Set(); set.add(FIELD_LABEL[m.field]); by.set(m.id, set); if (m.form) who.set(String(m.id), m.form); }
-  const out = [...by].map(([id, set]) => `${who.get(String(id)) || '항목'}: ${[...set].join(', ')} — 비워 두었습니다`);
+  for (const m of missing || []) { const label = m.label || FIELD_LABEL[m.field]; if (!label) continue; const set = by.get(m.id) || new Set(); set.add(label); by.set(m.id, set); if (m.form) who.set(String(m.id), m.form); }
+  // 같은 항목이 비어 있는 사람·실적은 한 줄로 묶는다('가나다 외 5명: 자격증').
+  const groups = new Map();
+  for (const [id, set] of by) { const key = String(id).startsWith('company') ? `${id}` : [...set].sort().join('|'); const g = groups.get(key) || { names: [], set }; g.names.push(who.get(String(id)) || '항목'); groups.set(key, g); }
+  const out = [...groups.values()].map(g => `${g.names.length > 2 ? `${g.names.slice(0, 2).join(', ')} 외 ${g.names.length - 2}명` : g.names.join(', ')}: ${[...g.set].join(', ')} — 비워 두었습니다`);
   if (notes?.age) out.unshift('연령: 생년월일을 읽을 수 있는 권한(관리자)이 없거나 명부에 생년월일이 없어 비워 두었습니다.');
   if (notes?.phone) out.push('휴대전화: 명부에 없는 인원이 있어 비워 두었습니다.');
   return out;

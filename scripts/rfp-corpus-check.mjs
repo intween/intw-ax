@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { unzipSync } from 'fflate';
+const { companyKeyOf, headerScores } = await import(new URL('../modules/rfp/labels.js', import.meta.url));
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const args = process.argv.slice(2);
@@ -96,6 +97,11 @@ async function check(file) {
   const tables = an.analysis.tables;
   rep.tables = { total: tables.length, recognized: {}, unknown: tables.filter(t => t.kind === 'unknown').length };
   for (const t of tables) if (t.kind !== 'unknown') rep.tables.recognized[t.kind] = (rep.tables.recognized[t.kind] || 0) + 1;
+  // '서식 후보'로 남은 확인 필요 표: 빈 칸이 있고 인력·실적·업체 라벨이 보이는 표(본문 안내표는 뺀다).
+  const formLike = t => { const cells = t.rows.flat(); if (!cells.some(c => !c.text.trim())) return false; const texts = cells.map(c => c.text); const hs = headerScores(texts); return hs.staff + hs.perf >= 1 || texts.some(x => companyKeyOf(x)); };
+  rep.tables.unknownFormLike = tables.filter(t => t.kind === 'unknown' && formLike(t)).length;
+  rep.unknownFormLikeList = tables.filter(t => t.kind === 'unknown' && formLike(t)).map(t => `#${t.index} ${t.rowCount}x${t.colCount} ${t.rows.slice(0, 2).map(r => r.map(c => c.text.slice(0, 10)).join('/')).join(' // ').slice(0, 90)}`);
+  rep._unknownForms = tables.filter(t => t.kind === 'unknown' && formLike(t));
   rep.recognizedTables = tables.filter(t => t.kind !== 'unknown').map(t => `#${t.index} ${t.kind}/${t.mode} ${t.rowCount}x${t.colCount}`);
   rep.projectName = an.projectName || '';
 
@@ -103,9 +109,10 @@ async function check(file) {
   rep.ms = Date.now() - t0;
   const outBytes = Buffer.from(out.dataBase64, 'base64');
   const r = out.report;
-  rep.fill = { filledCells: r.filledCells, filledRows: r.filledRows, removedRows: r.removedRows, resumes: r.resumes ?? null, overflow: r.overflow, unfilled: (r.unfilled || []).filter(u => u.reason !== '매핑 미지정').length, checks: (r.checks || []).length, warnings: (r.warnings || []).length };
+  { const done = new Set(r.handled || []); const left = rep._unknownForms.filter(t => !done.has(t.id)); rep.tables.unknownFormLeft = left.length; rep.unknownFormLikeList = left.map(t => `#${t.index} ${t.rowCount}x${t.colCount} ${t.rows.slice(0, 2).map(x => x.map(c => c.text.slice(0, 10)).join('/')).join(' // ').slice(0, 90)}`); delete rep._unknownForms; }
+  rep.fill = { companyForms: r.companyForms || 0, orgFilled: r.org || 0, filledCells: r.filledCells, filledRows: r.filledRows, removedRows: r.removedRows, resumes: r.resumes ?? null, overflow: r.overflow, unfilled: (r.unfilled || []).filter(u => u.reason !== '매핑 미지정').length, checks: (r.checks || []).length, warnings: (r.warnings || []).length };
   rep.verification = r.verification ? { checkedCells: r.verification.checkedCells, missing: (r.verification.missingFields || []).length } : null;
-  rep.todo = r.todo || r.confirm || null;
+  rep.checks = r.checks || [];
 
   // 재열기
   let re = null;
@@ -192,13 +199,16 @@ function md(r) {
   const L = [];
   L.push(`# ${r.file} (${r.sizeKB}KB, ${r.ms}ms)`);
   L.push(`- 재열기: ${r.reopen}`);
-  L.push(`- 표 ${r.tables.total}개: 인식 ${JSON.stringify(r.tables.recognized)} · 확인 필요 ${r.tables.unknown}`);
+  L.push(`- 표 ${r.tables.total}개: 인식 ${JSON.stringify(r.tables.recognized)} · 확인 필요 ${r.tables.unknown} (서식 후보 ${r.tables.unknownFormLike}, 채우지 못한 후보 ${r.tables.unknownFormLeft})`);
+  L.push(`- 서식 채움: 이력 ${r.fill.resumes ?? 0}쪽 · 조직도 칸 ${r.fill.orgFilled} · 업체 서식 ${r.fill.companyForms}개`);
   L.push(`- 채운 칸 ${r.fill.filledCells} · 채운 줄 ${r.fill.filledRows} · 지운 줄 ${r.fill.removedRows} · 새 글 칸 ${r.newCells}`);
   L.push(`- 커버리지(채운 줄의 인식 칸) ${r.coverage.pct}% (채움 ${r.coverage.filled} / 빈 ${r.coverage.blank}) ${JSON.stringify(r.coverage.reasons)}`);
   L.push(`- 9pt 미만 ${r.fontCheck.under9pt.length}칸 · 장평 90% 미만 ${r.fontCheck.ratioUnder90.length}칸 · 음절 중간 줄바꿈 위험 ${r.fontCheck.syllableBreakRisk.length}칸 · 긴 글 넘침 ${r.fontCheck.longOverflow.length}칸`);
   L.push(`- 쪽 나눔 ${r.pageBreaks.before} → ${r.pageBreaks.after}${r.pages && r.pages.delta !== undefined ? ` · 쪽 수 ${r.pages.before} → ${r.pages.after}` : ''} · 이력 ${JSON.stringify(r.resumeCheck)}`);
   L.push(`- 넘쳐서 못 채운 표: ${r.fill.overflow.map(o => `${o.tableId.split('#')[1]}(${o.filled}/${o.total})`).join(', ') || '없음'}`);
   for (const [k, v] of Object.entries(r.fontCheck)) if (v.length) { L.push(`\n## ${k}`); for (const x of v.slice(0, 80)) L.push('- ' + x); }
+  if (r.unknownFormLikeList?.length) { L.push('\n## 확인 필요로 남은 서식 후보 표'); for (const x of r.unknownFormLikeList) L.push('- ' + x); }
+  if (r.checks?.length) { L.push('\n## 확인할 것'); for (const x of r.checks) L.push('- ' + x); }
   if (r.coverage.blanks.length) { L.push('\n## 빈 칸'); for (const x of r.coverage.blanks) L.push('- ' + x); }
   return L.join('\n') + '\n';
 }
@@ -209,7 +219,7 @@ for (const f of files) {
   try { const r = await check(path.join(dir, f)); results.push(r); fs.writeFileSync(path.join(outDir, r.file + '.json'), JSON.stringify(r, null, 1)); fs.writeFileSync(path.join(outDir, r.file + '.md'), md(r)); }
   catch (e) { results.push({ file: f, error: e.message }); console.error(f, '실패:', e.stack || e.message); }
 }
-const row = r => r.error ? `${r.file}\t오류: ${r.error}` : [r.file, `${r.tables.total}`, `${r.tables.unknown}`, `${r.coverage.pct}%`, `${r.coverage.blank}`, `${r.fontCheck.under9pt.length}`, `${r.fontCheck.ratioUnder90.length}`, `${r.fontCheck.syllableBreakRisk.length}`, `${r.fill.overflow.length}`, `${r.pageBreaks.before}→${r.pageBreaks.after}`, r.pages?.delta ?? '-'].join('\t');
-const summary = ['파일\t표\t확인필요\t커버리지\t빈칸\t<9pt\t장평<90\t음절위험\t넘친표\t쪽나눔\t쪽수변화', ...results.map(row)].join('\n');
+const row = r => r.error ? `${r.file}\t오류: ${r.error}` : [r.file, `${r.tables.total}`, `${r.tables.unknownFormLeft}/${r.tables.unknownFormLike}/${r.tables.unknown}`, `${r.coverage.pct}%`, `${r.coverage.blank}`, `${r.fontCheck.under9pt.length}`, `${r.fontCheck.ratioUnder90.length}`, `${r.fontCheck.syllableBreakRisk.length}`, `${r.fill.overflow.length}`, `${r.pageBreaks.before}→${r.pageBreaks.after}`, r.pages?.delta ?? '-'].join('\t');
+const summary = ['파일\t표\t확인필요(남은후보/후보/전체)\t커버리지\t빈칸\t<9pt\t장평<90\t음절위험\t넘친표\t쪽나눔\t쪽수변화', ...results.map(row)].join('\n');
 fs.writeFileSync(path.join(outDir, 'summary.tsv'), summary + '\n');
 console.log(summary);
