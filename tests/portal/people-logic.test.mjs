@@ -106,3 +106,16 @@ test('cleanCard: 4자리 번호·필수 이름·길이 검증', () => {
   assert.ok(cleanCard({ access_no: '0007', holder_name: 'x', note: 'n'.repeat(400) }).error);
   assert.equal(cleanCard({ access_no: '0007', holder_name: 'x', employee_id: '' }).row.employee_id, null);
 });
+
+import { canEditPerson, isSelf, normalizeEmail } from '../../lib/people-api.mjs';
+test('이메일 정규화와 본인 판정(메인·서브 모두)', () => {
+  assert.equal(normalizeEmail('  Main@Example.TEST '), 'main@example.test');
+  for (const bad of ['', 'abc', 'a@b', 'a b@c.d', null, 5, `${'a'.repeat(250)}@x.yz`]) assert.equal(normalizeEmail(bad), null);
+  const emails = [{ email: 'main@example.test', is_primary: true }, { email: 'sub@example.test', is_primary: false }];
+  assert.equal(isSelf(emails, 'sub@example.test'), true);
+  assert.equal(isSelf(emails, 'other@example.test'), false);
+  assert.equal(isSelf(emails, undefined), false);
+  assert.equal(canEditPerson(emails, 'sub@example.test', false), true);
+  assert.equal(canEditPerson(emails, 'other@example.test', false), false);
+  assert.equal(canEditPerson([], 'x@example.test', true), true);
+});

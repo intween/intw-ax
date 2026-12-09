@@ -10,7 +10,18 @@ export async function GET(request) {
   if (!Number.isInteger(page) || page < 0 || page > 10000 || !['owner','editor','member','pending'].includes(group)) {
     return reply({ error: '역할과 페이지를 확인해 주세요.' }, 400);
   }
-  const { data, error } = await db.rpc('p2_list_workspace_roles', { group_role: group, offset_rows: page * 50 });
+  if (params.get('requests')) {
+    // 다른 이메일 연결 요청(Owner 승인 대기)
+    const { data, error } = await db.from('p2_email_link_requests')
+      .select('id,email,requested_at,employee_id,p2_people(name,person_key)').eq('status', 'pending').order('id');
+    return error ? reply({ rows: [] }) : reply({ rows: data });
+  }
+  // 사람 단위로 묶은 목록. 새 함수가 아직 없으면(마이그레이션 전) 예전 이메일별 목록으로 대신한다.
+  let { data, error } = await db.rpc('p2_list_workspace_accounts', { group_role: group, offset_rows: page * 50 });
+  if (error?.code === 'PGRST202') {
+    ({ data, error } = await db.rpc('p2_list_workspace_roles', { group_role: group, offset_rows: page * 50 }));
+    data = (data ?? []).map((row) => ({ ...row, employee_id: null, sub_count: 0, is_self: false }));
+  }
   return error ? reply({ error: '계정 목록을 불러오지 못했습니다.' }, 503)
     : reply({ rows: data, more: (page + 1) * 50 < Number(data[0]?.total ?? 0) });
 }

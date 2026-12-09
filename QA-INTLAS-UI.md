@@ -46,3 +46,15 @@
 - **입력칸**: 모든 text 계열 input/select/textarea에 높이 ≥36px, 좌우 12px, 1px 테두리, 8px 모서리, 14px 글자, 파란 포커스 링. `:where()`로 우선순위 0이라 큰 검색창 등 개별 화면 스타일은 그대로 우선하고, `app/rfp`도 코드 수정 없이 적용됨. 전역 포커스 윤곽선도 브랜드 파랑으로.
 - **확인**: 개발용 `/qa-preview/charts`(가짜 데이터: 막대·가로막대·도넛·입력칸)를 1440/1024/375에서 캡처해 확인, 가로 스크롤 없음.
 - **한계**: `app/rfp` 안의 인라인 스타일로 정한 입력칸은 바뀌지 않을 수 있음(다른 담당). 실제 데이터 차트는 DB 연결 없이 합성 데이터로만 확인.
+
+## ROUND 4 (한 사람 = 계정 1개, 이메일 메인+서브)
+- `p2/portal-20261202` 병합 후 시작(충돌 없음).
+- **마이그레이션** `supabase/migrations/20261209060000_intlas_person_emails.sql` (적용 순서: 20261204030951 이후, supervisor가 MCP로 적용; 실제 이메일·이름 값 없음)
+  - `p2_people_emails`(email lower·trim 고유, 사람당 메인 1개 부분 unique index, RLS: 매니저 전체·본인 목록 읽기, 쓰기는 함수로만). 기존 `p2_people.email`은 메인으로 이관. 두 방향 트리거로 `p2_people.email`을 메인의 복사본으로 유지.
+  - 본인 판정: `my_person()`/`my_emails()`; `owns_person`(경력·셀프 수정·사진), `p2_people` 읽기, 실적·휴가 본인 행, 동료 실적이 모두 이메일 목록 기준. `owns_person`은 이제 활성 권한(is_active)도 요구(승인 전 pending은 본인 자료 수정 불가).
+  - 권한은 사람 단위: `effective_role`이 같은 사람의 모든 이메일의 지정 권한 중 가장 높은 것을 적용; `p2_set_workspace_role`은 사람의 모든 이메일에 같은 값을 기록. 서브 이메일로 들어온 로그인은 승인 대기 목록에 안 뜸.
+  - `p2_list_workspace_accounts`: 사람 단위 목록(메인 이메일 + 서브 N개), 연결 안 된 이메일은 employee_id=null.
+  - 관리: `p2_add_person_email / p2_remove_person_email / p2_set_main_email`(매니저·owner), 중복(다른 사람에 연결)은 23505, 메인 삭제 23514. `p2_request_email_link`(본인) → `p2_decide_email_link`(Owner 승인).
+- **화면**: 프로필에 "이메일" 섹션(메인/서브, 메인으로 지정·삭제·추가는 매니저만, 본인은 목록 + 연결 요청), 관리자 계정 목록은 사람 단위 + "명부 미연결"·"사람에 연결"(명부 검색 후 선택) + Owner용 연결 요청 승인. "내 프로필"과 홈 인사말도 서브 이메일로 연결. 활동 기록은 "이메일 연결 변경 · 사번"만, 이메일 값은 남기지 않음.
+- **테스트**: `tests/portal/person-emails-db.test.mjs`(PGlite: 이관, 정규화, 중복·메인 삭제 거부, 서브 로그인 본인 판정, 사람 단위 권한/목록, 요청·승인, 실적 연결) + `people-logic`(정규화·본인 판정). portal 42/42, rfp 115/115, build 통과. 375/1024/1440 프로필 화면 캡처 확인(375 가로 넘침 하나 고침).
+- **한계**: 실제 DB·MCP 왕복은 못 해 봄(PGlite 한정). 마이그레이션 적용 전에는 API가 예전 방식(명부 이메일 하나)으로 되돌아가 동작. `p2_works` 작성자 이름 조회(`p2_works_team`)와 활동기록·작업함 `user_email`은 로그인 이메일 단위 그대로. 경훈님·임준수 연결은 적용 후 supervisor SQL로.

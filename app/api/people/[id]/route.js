@@ -1,7 +1,7 @@
 import { activeRoles, allRoles, denied, portalSession, reply, sameOrigin } from '../../../../lib/session';
 import { validateRecord } from '../../../../lib/records.mjs';
 import { cleanCareer, cleanPatch, SELF_FIELDS } from '../../../../lib/people.mjs';
-import { canEditPerson, resolvePerson, withPhotoUrls } from '../../../../lib/people-api.mjs';
+import { canEditPerson, isSelf, normalizeEmail, personEmails, resolvePerson, withPhotoUrls } from '../../../../lib/people-api.mjs';
 import { logActivity } from '../../../../lib/activity.mjs';
 
 const EXTRA_FIELDS = ['phone', 'education_school', 'education_major', 'education_degree', 'education_graduated'];
@@ -21,15 +21,21 @@ export async function GET(_request, { params }) {
   if (!found.person) return reply({ error: '구성원을 찾을 수 없습니다.' }, 404);
   const eid = found.person.employee_id;
   const [withPhoto] = await withPhotoUrls(db, [found.person]);
-  const [career, performance, cards, priv, rrn] = await Promise.all([
+  const [career, performance, cards, priv, rrn, mails, requests] = await Promise.all([
     db.from('p2_people_career').select('id,kind,title,organization,period_text,note,sort_order').eq('employee_id', eid).order('kind').order('sort_order').order('id'),
     db.rpc('p2_person_performance', { p_employee_id: eid }),
     db.from('p2_access_cards').select('access_no,note,registered').eq('employee_id', eid).order('access_no'),
     manage ? db.from('p2_people_private').select('*').eq('employee_id', eid).maybeSingle() : { data: null },
     manage ? db.rpc('p2_rrn_masked') : { data: null },
+    personEmails(db, found.person),
+    db.from('p2_email_link_requests').select('id,email,requested_at').eq('employee_id', eid).eq('status', 'pending').order('id'),
   ]);
+  const self = isSelf(mails.emails, email);
   return reply({
-    role, manage, self: Boolean(found.person.email) && found.person.email === email,
+    role, manage, self,
+    // 이메일은 관리자와 본인에게만(메인 1 + 서브). 요청은 본인·Owner 에게만 보인다(RLS).
+    emails: manage || self ? mails.emails : [], emailsReady: mails.ready,
+    emailRequests: requests.data ?? [],
     person: withPhoto,
     career: career.data ?? [], careerReady: !career.error,
     performance: performance.data ?? [],
@@ -52,7 +58,8 @@ export async function POST(request, { params }) {
   if (found.error || !found.person) return reply({ error: '수정할 수 있는 구성원이 아닙니다.' }, 403);
   const current = found.person;
   const id = current.employee_id; // 안쪽 키(관리번호)
-  if (!canEditPerson(current, email, manage)) return denied(role);
+  const mails = await personEmails(db, current);
+  if (!canEditPerson(mails.emails, email, manage)) return denied(role);
 
   if (body.action === 'profile') {
     const fields = body.fields ?? {};
@@ -86,6 +93,32 @@ export async function POST(request, { params }) {
     }
     await logActivity(db, { action: 'people.profile_edit', label: `프로필 수정 · ${current.name}`, detail: { fields: Object.keys({ ...update, ...(priv.patch ?? {}) }) } });
     return reply({ saved: true });
+  }
+
+  // 이메일 연결: 추가·삭제·메인 지정은 관리자만(DB 도 같은 규칙). 본인은 Owner 승인 요청만 낼 수 있다. 활동 기록에는 이메일 값을 남기지 않는다.
+  if (body.action.startsWith('email_')) {
+    const address = body.action === 'email_decide' ? null : normalizeEmail(body.email);
+    const key = current.person_key ?? id;
+    const fail = (error) => reply({ error: error?.code === '23505' ? '이미 다른 구성원에 연결된 이메일입니다.' : error?.code === '23514' ? '메인 이메일은 지울 수 없습니다. 다른 이메일을 먼저 메인으로 지정해 주세요.' : '이메일 연결을 저장하지 못했습니다.' }, 409);
+    const done = async (kind) => { await logActivity(db, { action: 'people.email_link', label: `이메일 연결 변경 · ${key}`, detail: { change: kind } }); return reply({ saved: true }); };
+    if (body.action === 'email_decide') {
+      if (role !== 'owner' || !Number.isInteger(body.request_id) || typeof body.approve !== 'boolean') return denied(role);
+      const { error } = await db.rpc('p2_decide_email_link', { p_request_id: body.request_id, p_approve: body.approve });
+      return error ? fail(error) : done(body.approve ? 'request_approved' : 'request_rejected');
+    }
+    if (!address) return reply({ error: '이메일 형식을 확인해 주세요.' }, 400);
+    if (body.action === 'email_request') {
+      if (manage || !isSelf(mails.emails, email)) return denied(role);
+      const { error } = await db.rpc('p2_request_email_link', { p_email: address });
+      return error ? fail(error) : done('request');
+    }
+    if (!manage) return denied(role);
+    const rpc = { email_add: ['p2_add_person_email', { p_employee_id: id, p_email: address, p_make_main: body.main === true }],
+      email_remove: ['p2_remove_person_email', { p_employee_id: id, p_email: address }],
+      email_main: ['p2_set_main_email', { p_employee_id: id, p_email: address }] }[body.action];
+    if (!rpc) return reply({ error: '요청을 확인해 주세요.' }, 400);
+    const { error } = await db.rpc(rpc[0], rpc[1]);
+    return error ? fail(error) : done(body.action.slice(6));
   }
 
   if (['career_add', 'career_update', 'career_delete'].includes(body.action)) {

@@ -275,3 +275,11 @@ button.link { border:0; background:none; padding:0; color:var(--accent); text-al
 }
 .il-cards{list-style:none;padding:0;margin:0;display:flex;gap:10px;flex-wrap:wrap}.il-cards li{border:1px solid var(--line);border-radius:999px;padding:6px 16px;background:#fff}
 .il-person-main strong small{font-weight:500;font-size:12px;color:var(--muted);margin-left:4px}
+
+/* 라운드 4: 이메일 목록·연결 상자 */
+.il-emails{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}.il-emails li{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.il-check{display:inline-flex;gap:6px;align-items:center;margin:0;font-weight:500;font-size:14px}
+.il-link-box{display:grid;gap:6px;margin-top:6px;max-width:360px}.il-link-hits{list-style:none;margin:0;padding:0;display:grid;gap:4px}.il-link-hits button{width:100%;text-align:left}
+.il-requests ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}.il-requests li{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.il-inline{flex-wrap:wrap}.il-inline input[type=email]{flex:1 1 200px;min-width:0;width:auto}.il-inline input[type=checkbox]{width:18px;height:18px;flex:none}
+.il-emails li{min-width:0}.il-emails li>span:first-child{overflow-wrap:anywhere}

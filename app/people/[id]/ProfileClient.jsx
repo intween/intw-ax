@@ -122,6 +122,40 @@ function Career({ data, reload, run }) {
 }
 
 /** 구성원 프로필. 본인·관리자는 전체 정보, 그 밖의 사람은 공개 정보만. preview 는 화면 점검용 가짜 데이터. */
+// 이메일(로그인 계정): 메인 1개 + 서브. 추가·삭제·메인 지정은 관리자만, 본인은 목록 + Owner 승인 요청만.
+function Emails({ data, url, reload, run }) {
+  const { emails = [], manage, self, emailRequests = [], role } = data;
+  const [address, setAddress] = useState('');
+  const [main, setMain] = useState(false);
+  const post = (body, text) => run(text, async () => { await submit(url, body); setAddress(''); setMain(false); await reload(); });
+  if (!manage && !self) return null;
+  function add(event) {
+    event.preventDefault();
+    if (!address.trim()) return;
+    post(manage ? { action: 'email_add', email: address, main } : { action: 'email_request', email: address }, manage ? '이메일 연결 중' : '연결 요청 보내는 중');
+  }
+  return <section className="portal-card"><h2>이메일 <small className="muted">로그인에 쓰는 이메일 · 한 사람에 메인 1개 + 서브</small></h2>
+    {emails.length ? <ul className="il-emails">{emails.map((row) => <li key={row.email}>
+      <span>{row.email}</span> {row.is_primary ? <span className="badge">메인</span> : <span className="badge muted">서브</span>}
+      {manage && !row.is_primary && <span className="portal-actions">
+        <button type="button" onClick={() => post({ action: 'email_main', email: row.email }, '메인 이메일 바꾸는 중')}>메인으로 지정</button>
+        <button type="button" onClick={() => window.confirm('이 서브 이메일 연결을 지울까요?') && post({ action: 'email_remove', email: row.email }, '이메일 연결 삭제 중')}>삭제</button></span>}
+    </li>)}</ul> : <p className="portal-empty">연결된 이메일이 없습니다.</p>}
+    {emailRequests.length > 0 && <><h3>연결 요청(승인 대기)</h3><ul className="il-emails">{emailRequests.map((row) => <li key={row.id}>
+      <span>{row.email}</span> <span className="badge warn">승인 대기</span>
+      {role === 'owner' && <span className="portal-actions">
+        <button type="button" className="primary" onClick={() => post({ action: 'email_decide', request_id: row.id, approve: true }, '요청 승인 중')}>승인</button>
+        <button type="button" onClick={() => post({ action: 'email_decide', request_id: row.id, approve: false }, '요청 거절 중')}>거절</button></span>}
+    </li>)}</ul></>}
+    <form className="il-inline" onSubmit={add}>
+      <input type="email" aria-label={manage ? '추가할 이메일' : '연결할 다른 이메일'} placeholder={manage ? '서브 이메일 추가' : '다른 이메일 연결 요청'} value={address} maxLength={254} onChange={(e) => setAddress(e.target.value)} />
+      {manage && <label className="il-check"><input type="checkbox" checked={main} onChange={(e) => setMain(e.target.checked)} /> 메인으로</label>}
+      <button type="submit" className="primary">{manage ? '추가' : '요청'}</button>
+    </form>
+    {!manage && <small className="muted">다른 이메일은 Owner가 승인해야 연결됩니다.</small>}
+  </section>;
+}
+
 export default function ProfileClient({ id, preview }) {
   const [data, setData] = useState(preview ?? null);
   const [error, setError] = useState('');
@@ -186,6 +220,7 @@ export default function ProfileClient({ id, preview }) {
       <dl className="il-dl">{section.items.map(({ key, label, value }) => <div key={key}><dt>{label}</dt><dd>{shown(key, value)}</dd></div>)}
         {section.title.startsWith('인적사항') && manage && <RrnRow id={person.person_key ?? person.employee_id} masked={data.rrnMasked} canReveal={data.rrn} />}</dl>
     </section>)}
+    <Emails data={data} url={url} reload={reload} run={run} />
     <section className="portal-card"><h2>출입번호</h2>
       {data.accessCards.length ? <ul className="il-cards">{data.accessCards.map((card) => <li key={card.access_no}><strong>{card.access_no}</strong>
         {!card.registered && <span className="badge warn">미등록</span>}{card.note && <span className="muted"> {card.note}</span>}</li>)}</ul>
