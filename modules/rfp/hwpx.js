@@ -190,6 +190,7 @@ function cellList(grid){
 /** 조직도 상자 이름 → 'lead' | 'unit' | 'ceo' | null. 평가표 문구(배점·경력 등)는 빼고 짧은 이름만 본다. */
 function orgLabel(text){
   const t=normalizeLabel(text);if(!t||t.length>20||/\d점|배점|평가|기준|경력|실적|인원수/.test(t)||placeholderParts(text))return null;
+  if(/^조직책임자$|^조직장$/.test(t))return 'ceo';
   if(/부문|분야|파트|본부|책임연구원|팀$/.test(t))return 'unit';
   if(LEAD_LABEL.test(t))return 'lead';
   if(/^대표/.test(t))return 'ceo';
@@ -320,7 +321,8 @@ function inferMapping(grid,{relaxed=false}={}){
       if(row[c+1]&&isBlankCell(textOf(row[c+1])))pairs.push({row:r,column:c,field,targetRow:r,targetColumn:c+1});
       else if(grid[r+1]?.[c]&&isBlankCell(textOf(grid[r+1][c])))pairs.push({row:r,column:c,field,targetRow:r+1,targetColumn:c});
     }));
-    if(pairs.length>=2&&(!pairsBest||pairs.length>pairsBest.pairs.length))pairsBest={kind,mode:'pairs',headerRow:0,columns:{},pairs,score:pairs.length};
+    // 구분·비고뿐인 카드식 표는 인력·실적 표가 아니다(뜻이 분명한 라벨이 하나는 있어야 한다).
+    if(pairs.length>=2&&pairs.some(pair=>!WEAK_FIELDS.has(pair.field))&&(!pairsBest||pairs.length>pairsBest.pairs.length))pairsBest={kind,mode:'pairs',headerRow:0,columns:{},pairs,score:pairs.length};
   }
   return pairsBest||{kind:'unknown',mode:'repeat',headerRow:0,columns:{},pairs:[],score:0};
 }
@@ -961,7 +963,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       // 라벨 옆 빈 칸을 채우는 업체 서식 공통 규칙(업체명·대표자·인력현황·사업명·사업기간). 인력·실적 표(반복형)는 제외.
       if(mapping.mode!=='repeat'||mapping.kind==='unknown'){
         const title=formTitleOf(table,grid),ceo=staff.find(p=>/대표이사/.test(p.position||''))||staff.find(p=>/대표/.test(p.position||''));
-        if(staff.length||projectName||period)report.companyForms=(report.companyForms||0)+(forms.fillCompanyForm(table,{company:staff.find(p=>p.company)?.company||'',ceo:ceo?.name||'',headcount:staff.length,projectName,period,allowProject:mapping.kind==='unknown',onMissing:(pid,field)=>{if(!missingList.some(m=>m.id===`company:${title||id}`&&m.field===field))missingList.push({id:`company:${title||id}`,field,form:title||id});},done:doneStyle})>0?(handled(),1):0);
+        if(staff.length||projectName||period)report.companyForms=(report.companyForms||0)+(forms.fillCompanyForm(table,{company:staff.find(p=>p.company)?.company||'',ceo:ceo?.name||'',headcount:staff.length,projectName,period,allowProject:mapping.kind==='unknown',onMissing:(pid,field)=>{if(!missingList.some(m=>m.id===`company:${title||id}`&&m.field===field))missingList.push({id:`company:${title||id}`,field,form:title||id});},done:doneStyle})>0?(handled(),sectionChanged=true,1):0);
       }
       // 쓴 칸을 산출물 재열기 검증 목록에 남긴다. 값은 칸의 실제 글(여러 줄이면 이어 붙인 글)로 적는다.
       const record=(cell,field,kind,recordId)=>{writes.push({cell,sectionName,field,value:textOf(cell),kind,recordId});report.filledCells++;sectionChanged=true;};

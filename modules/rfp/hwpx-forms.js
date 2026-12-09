@@ -369,7 +369,7 @@ export function createForms(kit) {
     if (ds.length < 2) return '';
     const [a, b] = [ds[0], ds.at(-1)];
     const months = Math.max(1, (b.y - a.y) * 12 + (b.m - a.m) + (a.d && b.d && b.d >= a.d - 1 ? 1 : 1));
-    if (/개월/.test(t) && !/일/.test(t.replace('개월', ''))) return `${a.y}년 ${a.m}월 ～ ${b.y}년 ${b.m}월 (${months >= 12 && months % 12 === 0 ? `${months / 12}년` : `${months}개월`})`;
+    if (/개월/.test(t) && !/일/.test(t.replace('개월', ''))) return `${a.y}년 ${a.m}월 ～ ${b.y}년 ${b.m}월 (${/년개월/.test(t) ? `${Math.floor(months / 12)}년 ${months % 12}개월` : `${months}개월`})`;
     if (/일부터/.test(t) || (t.match(/일/g) || []).length >= 2) return `${a.y}년 ${a.m}월 ${a.d || 1}일부터 ${b.y}년 ${b.m}월 ${b.d || 1}일까지`;
     return '';
   }
