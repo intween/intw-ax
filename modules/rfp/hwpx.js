@@ -843,7 +843,8 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
   // 한 줄에 들어가게 줄이되 하한은 9pt·장평 90%다. 서식 예시 글자가 9pt보다 작아도 9pt로 올린다. 학력·담당업무·조직도 상자 같은 긴 글은 줄이지 않는다.
   const MIN_PT=900;
   const SHORT_FIELDS=new Set(['startDate','endDate','name','age','position','careerYears','clientType','division','department','rate','participationPeriod','participation','status','amount','_index']);
-  const FREE_FIELDS=new Set(['taskName','client','nature','careerPeriod','period']);
+  // 사업명·발주처·학력·담당업무 같은 글: 줄이지 않고 단어 단위로 줄바꿈하되, 한 단어가 칸보다 길어 음절 중간에서 끊길 때만 열 단위로 크기를 9pt까지 줄인다.
+  const FREE_FIELDS=new Set(['taskName','client','nature','careerPeriod','period','education','educationMajorDegree','educationSchool','educationMajor','capability','mainWork','role']);
   const freeGroups=new Map(),pageFit=[];
   // 같은 열은 글자 크기를 하나로: 줄여야 하는 칸이 있으면 그 크기(8pt 하한), 아니면 열 안에서 가장 큰 크기. 예시 행의 작은 글자가 남는 일을 막는다.
   const flushFree=()=>{
