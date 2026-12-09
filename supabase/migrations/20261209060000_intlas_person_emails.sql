@@ -146,6 +146,20 @@ begin
 end;
 $$;
 
+-- 권한 상승 방지: owner 가 아니면 owner/editor_all 권한이 걸린 사람·이메일은 연결할 수 없다.
+-- (직접 SQL·마이그레이션처럼 로그인 세션이 없을 때는 검사하지 않는다)
+create or replace function p2_private.guard_email_link(person text, address text) returns void
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if auth.uid() is null or p2_private.access_level() = 'owner' then return; end if;
+  if p2_private.effective_role(address, null) in ('owner', 'editor_all')
+    or exists (select 1 from public.p2_people_emails e where e.employee_id = person
+      and p2_private.effective_role(e.email, null) in ('owner', 'editor_all')) then
+    raise insufficient_privilege using message = 'only owner can link emails of privileged accounts';
+  end if;
+end;
+$$;
+
 -- ── 4) 이메일 관리(매니저/owner 만). 값은 lower+trim 으로 통일 ──────────────────────
 create or replace function p2_private.link_email(person text, address text, make_main boolean, who text) returns void
 language plpgsql security definer set search_path = '' as $$
@@ -153,6 +167,7 @@ declare a text := p2_private.norm_email(address);
 begin
   if a is null or length(a) > 254 or a !~ '^[^@[:space:]]+@[^@[:space:]]+$' then raise invalid_parameter_value; end if;
   if not exists (select 1 from public.p2_people where employee_id = person) then raise no_data_found; end if;
+  perform p2_private.guard_email_link(person, a);
   if exists (select 1 from public.p2_people_emails where email = a) then
     raise unique_violation using message = 'email already linked';
   end if;
@@ -220,6 +235,7 @@ begin
   if exists (select 1 from public.p2_people_emails where email = a and employee_id <> new.employee_id) then
     raise unique_violation using message = 'email already linked';
   end if;
+  perform p2_private.guard_email_link(new.employee_id, a);
   update public.p2_people_emails set is_primary = false where employee_id = new.employee_id and is_primary;
   insert into public.p2_people_emails (email, employee_id, is_primary, added_by) values (a, new.employee_id, true, 'roster')
     on conflict (email) do update set is_primary = true;
@@ -331,7 +347,7 @@ create or replace function public.p2_decide_email_link(p_request_id bigint, p_ap
 language sql security invoker set search_path = '' as $$ select p2_private.decide_email_link(p_request_id, p_approve) $$;
 
 revoke execute on function
-  p2_private.norm_email(text), p2_private.person_of(text), p2_private.my_person(), p2_private.my_emails(),
+  p2_private.norm_email(text), p2_private.person_of(text), p2_private.guard_email_link(text,text), p2_private.my_person(), p2_private.my_emails(),
   p2_private.link_email(text,text,boolean,text), p2_private.add_person_email(text,text,boolean),
   p2_private.remove_person_email(text,text), p2_private.set_main_email(text,text),
   p2_private.sync_primary_email(), p2_private.sync_people_email(),

@@ -145,3 +145,18 @@ test('다른 이메일 연결 요청은 Owner 승인 후에만 연결, 본인 �
   await as(by.owner);
   await assert.rejects(db.query('select public.p2_decide_email_link($1,true)', [id]), { code: 'P0002' }); // 이미 처리됨
 });
+
+test('권한 상승 방지: owner 가 아니면 owner/editor_all 사람·이메일 연결 불가', async (t) => {
+  const { db, as, role } = await boot(t);
+  await db.exec("reset role; insert into p2_private.role_overrides values ('x-main@example.test','owner'),('y-main@example.test','editor_all')");
+  await as(by.other);
+  assert.equal(await role(by.other), 'editor_all');
+  await as(by.other);
+  await assert.rejects(db.query("select public.p2_add_person_email('T-2','owner@example.test')"), { code: '42501' }); // owner 로그인 이메일을 내 사람에
+  await assert.rejects(db.query("select public.p2_add_person_email('T-1','stray@example.test')"), { code: '42501' }); // 내 이메일을 owner 사람에
+  await db.query("select public.p2_add_person_email('T-3','stray@example.test')"); // 일반 사람은 매니저가 연결 가능
+  assert.equal(await role(by.stray), 'pending');
+  await as(by.owner);
+  await db.query("select public.p2_add_person_email('T-1','x-sub@example.test')"); // owner 는 가능
+  assert.equal(await role(by.sub), 'owner');
+});
