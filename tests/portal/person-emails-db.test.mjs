@@ -40,7 +40,7 @@ async function boot(t) {
     ('T-2',$2,'라마바','개발팀','대리','상근','재직','INTW-0002'),
     ('T-3',null,'사아자','개발팀','사원','상근','재직','INTW-0003')`, [by.main.email, by.other.email]);
   await db.exec(await read('20261204030951_intlas_people.sql'));
-  await db.exec(await read('20261209060000_intlas_person_emails.sql'));
+  await db.exec(await read('20261209032237_intlas_person_emails.sql'));
   for (const { id, session, email } of who) {
     await db.query('insert into auth.users values ($1,$2,now(),null)', [id, email]);
     await db.query('insert into auth.sessions values ($1,$2,null)', [session, id]);

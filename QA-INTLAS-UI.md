@@ -49,7 +49,7 @@
 
 ## ROUND 4 (한 사람 = 계정 1개, 이메일 메인+서브)
 - `p2/portal-20261202` 병합 후 시작(충돌 없음).
-- **마이그레이션** `supabase/migrations/20261209060000_intlas_person_emails.sql` (적용 순서: 20261204030951 이후, supervisor가 MCP로 적용; 실제 이메일·이름 값 없음)
+- **마이그레이션** `supabase/migrations/20261209032237_intlas_person_emails.sql` (적용 순서: 20261204030951 이후, supervisor가 MCP로 적용; 실제 이메일·이름 값 없음)
   - `p2_people_emails`(email lower·trim 고유, 사람당 메인 1개 부분 unique index, RLS: 매니저 전체·본인 목록 읽기, 쓰기는 함수로만). 기존 `p2_people.email`은 메인으로 이관. 두 방향 트리거로 `p2_people.email`을 메인의 복사본으로 유지.
   - 본인 판정: `my_person()`/`my_emails()`; `owns_person`(경력·셀프 수정·사진), `p2_people` 읽기, 실적·휴가 본인 행, 동료 실적이 모두 이메일 목록 기준. `owns_person`은 이제 활성 권한(is_active)도 요구(승인 전 pending은 본인 자료 수정 불가).
   - 권한은 사람 단위: `effective_role`이 같은 사람의 모든 이메일의 지정 권한 중 가장 높은 것을 적용; `p2_set_workspace_role`은 사람의 모든 이메일에 같은 값을 기록. 서브 이메일로 들어온 로그인은 승인 대기 목록에 안 뜸.

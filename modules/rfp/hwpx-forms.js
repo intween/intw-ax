@@ -2,6 +2,8 @@
  * 제안요청서 별지 서식 전용 채우기: 개인정보 동의서(서식9), 참여인력 이력사항 블록(서식5)과 공통 표 보정(행 삭제·높이 맞춤·예시 행).
  * hwpx.js의 XML 도구를 kit로 받는다(순환 import를 피하려고 함수 묶음으로 전달).
  */
+import { companyKeyOf } from './labels.js';
+
 const EXAMPLE = /△|○{2,}|0{4}\.0{2}\.0{2}|(?:^|[^\d,.])0{3,}(?:[,.]0{3})*(?!\d)|^\s*0{1,3}(?:,0{3})+\s*$|\(줄\s*추가\s*가능\)|㈜0000/;
 /** 서식의 예시 글('△△△사업 용역'·'00000사업 용역'·'(줄 추가 가능)')인가. 사업·성명 칸에만 쓴다. */
 export const isExampleText = text => EXAMPLE.test(String(text ?? ''));
@@ -129,7 +131,7 @@ export function createForms(kit) {
   const hasLabels = (grid, labels) => { const t = grid.flat().map(c => norm(textOf(c))); return labels.every(l => t.some(x => x === l || x.startsWith(l))); };
   // 개인별 이력 서식: (참여구분·성명·인력구분·참여율) 또는 (성명·소속·직책·연령 + 참여임무·근무경력·자격증·학력 중 둘 이상).
   const isPersonHeader = grid => {
-    if (grid.length > 6 || !hasLabels(grid, ['성명', '소속', '직책', '연령'])) return false;
+    if (grid.length > 12 || !hasLabels(grid, ['성명', '소속', '직책', '연령'])) return false;
     // 명부의 머리글 줄이 아니라 '라벨 옆이 빈 값 칸'인 양식 꼴이어야 한다.
     const row = grid.find(r => r.some(c => norm(textOf(c)) === '성명'));
     const at = row ? row.findIndex(c => norm(textOf(c)) === '성명') : -1;
@@ -138,6 +140,9 @@ export function createForms(kit) {
     return [/참여임무$/, /^해당분야근무경력/, /^자격증/, /^학력/].filter(re => t.some(x => re.test(x))).length >= 2;
   };
   const isResumeHeader = grid => hasLabels(grid, ['참여구분', '성명', '인력구분', '참여율']) || isPersonHeader(grid);
+  const careerHeaderRow = grid => grid.findIndex(row => row.length >= 4 && hasLabels([row], ['사업명', '담당업무', '발주처']) && row.some(c => /^참여기간/.test(norm(textOf(c)))));
+  /** 인적사항과 경력 표가 한 표로 이어진 서식(경력 머리글 행이 표 안에 있다). */
+  const isCombinedResume = grid => isPersonHeader(grid) && careerHeaderRow(grid) > 1;
   const isCareerTable = grid => grid.length >= 2 && hasLabels(grid, ['담당업무', '발주처', '비고']) && /^경\s*력$|^경력$/.test(norm(textOf(grid[0][0]))) ;
 
   const GRADUATE = /석사|박사|대학원|master|ph\.?d/i;
@@ -155,7 +160,7 @@ export function createForms(kit) {
     if (size) size.setAttribute('height', String(children(table, 'tr').reduce((sum, tr) => sum + trHeight(tr), 0)));
   }
   const topParagraphs = doc => children(doc.documentElement, 'p');
-  const tablesIn = p => descendants(p, 'tbl', true);
+  const tablesIn = p => descendants(p, 'tbl');
 
   /**
    * 참여인력 이력사항(별지 서식5): 사람마다 블록(제목·인적사항 표·경력 표·안내문)을 복제해 한 쪽씩 채운다.
@@ -166,17 +171,25 @@ export function createForms(kit) {
     if (!people.length) return { blocks: 0 };
     const paras = topParagraphs(doc);
     let i1 = -1, i2 = -1;
-    paras.forEach((p, i) => { for (const t of tablesIn(p)) { const g = gridFor(t); if (i1 < 0 && isResumeHeader(g)) i1 = i; else if (i1 >= 0 && i2 < 0 && i >= i1 && isCareerTable(g)) i2 = i; } });
+    paras.forEach((p, i) => { for (const t of tablesIn(p)) { const g = gridFor(t); if (i1 < 0 && isResumeHeader(g)) { i1 = i; if (isCombinedResume(g)) i2 = i; } else if (i1 >= 0 && i2 < 0 && i >= i1 && isCareerTable(g)) i2 = i; } });
     if (i1 < 0 || i2 < 0) return { blocks: 0 };
-    let start = i1; for (let j = i1; j >= 0; j--) if (paras[j].getAttribute('pageBreak') === '1') { start = j; break; }
-    let end = paras.length; for (let k = i2 + 1; k < paras.length; k++) if (paras[k].getAttribute('pageBreak') === '1') { end = k; break; }
+    const isTitle = j => /^\s*[\[［]\s*(?:별지|서식)/.test(paraText(paras[j]));
+    let start = i1, titled = false;
+    // 바로 앞의 '[별지 N호 서식]' 제목 문단부터 한 블록(앞쪽에 쪽 나눔이 없어도 서식만 복제한다). 없으면 가까운 앞 쪽 나눔 문단부터.
+    for (let j = i1; j >= Math.max(0, i1 - 3); j--) if (isTitle(j)) { start = j; titled = true; break; }
+    if (!titled) for (let j = i1; j >= 0; j--) if (paras[j].getAttribute('pageBreak') === '1') { start = j; break; }
+    let end = paras.length; for (let k = i2 + 1; k < paras.length; k++) if (paras[k].getAttribute('pageBreak') === '1' || isTitle(k)) { end = k; break; }
     if (end === paras.length) end = Math.min(paras.length, i2 + 4); // 쪽 나눔이 없으면 경력 표 뒤 안내 문단까지만 블록으로 본다
+    // '(사업총괄책임자)'·'PM에 한하여 기재' 서식은 사업책임자 한 명만 쓴다.
+    const blockText = paras.slice(start, end).map(p => descendants(p, 't').map(n => n.textContent || '').join('')).join(' ');
+    if (/사업\s*총괄\s*책임자\s*\)|PM\s*\)?\s*에\s*한하여\s*기재/.test(blockText)) people = [people.find(x => /PM|책임/.test(String(x.participation || ''))) || people[0]];
     const original = paras.slice(start, end), anchor = paras[end] || null;
     // 문단·표 번호가 겹치지 않게 복제본에 새 번호를 준다.
     let maxId = 0; for (const node of [...descendants(doc.documentElement, 'p'), ...descendants(doc.documentElement, 'tbl')]) maxId = Math.max(maxId, Number(node.getAttribute('id')) || 0);
     const blocks = [original];
     for (let n = 1; n < people.length; n++) {
       const copy = original.map(node => node.cloneNode(true));
+      if (titled && copy[0] && copy[0].getAttribute('pageBreak') !== '1') copy[0].setAttribute('pageBreak', '1');
       for (const node of copy) for (const x of [node, ...descendants(node, 'p'), ...descendants(node, 'tbl')]) if (x.getAttribute?.('id')) x.setAttribute('id', String(++maxId));
       for (const node of copy) original[0].parentNode.insertBefore(node, anchor);
       blocks.push(copy);
@@ -184,7 +197,7 @@ export function createForms(kit) {
     const pageH = 84188, usable = (() => { const pr = descendants(doc.documentElement, 'pagePr')[0], m = children(pr || doc.documentElement, 'margin')[0]; return pr ? attr(pr, 'height', pageH) - attr(m, 'top', 4251) - attr(m, 'bottom', 4251) : pageH - 8500; })();
     people.forEach((person, k) => {
       const nodes = blocks[k], tables = nodes.flatMap(tablesIn);
-      const t1 = tables.find(t => isResumeHeader(gridFor(t))), t2 = tables.find(t => isCareerTable(gridFor(t)));
+      const t1 = tables.find(t => isResumeHeader(gridFor(t))), t2 = tables.find(t => isCareerTable(gridFor(t))) || (t1 && isCombinedResume(gridFor(t1)) ? t1 : null);
       if (t1) fillResumeHeader(t1, person, { emit, period, onMissing });
       if (t2) fillCareer(t2, person, { emit, onMissing, budget: (usable * 0.86 - fixedHeight(nodes, t2) * 1.1) / 1.12 });
     });
@@ -194,10 +207,10 @@ export function createForms(kit) {
   function fixedHeight(nodes, careerTable) {
     let total = 0;
     for (const p of nodes) {
-      const tbls = tablesIn(p);
+      const all = tablesIn(p), tbls = all.filter(t => { for (let n = t.parentNode; n && n !== p; n = n.parentNode) if (n.nodeType === 1 && (n.localName || String(n.nodeName).split(':').pop()) === 'tbl') return false; return true; });
       if (!tbls.length) { const h = charHeightOf(descendants(p, 'run', true)[0]?.getAttribute('charPrIDRef')) || 1000; total += Math.ceil(paraText(p).length * h * 0.6 / 47000 + 0.001) * h * 1.7 || h * 1.7; continue; }
       for (const t of tbls) {
-        if (t === careerTable) total += children(t, 'tr').slice(0, 2).reduce((sum, tr) => sum + trHeight(tr), 0);
+        if (t === careerTable) total += children(t, 'tr').slice(0, Math.max(2, careerHeaderRow(gridFor(t)) + 1)).reduce((sum, tr) => sum + trHeight(tr), 0);
         else total += attr(children(t, 'sz')[0], 'height', 0);
       }
     }
@@ -225,6 +238,7 @@ export function createForms(kit) {
     put('해당분야근무경력', person.tenureText, 'careerYears');
     put('자격증', Array.isArray(person.certificates) ? person.certificates.join(', ') : person.certificates, 'certificates');
     put('인력구분', '내부직원', 'employmentType');
+    { const l = items.find(o => /^본사업참여여부/.test(norm(o.text))); if (l) put(l.text, '참여', 'participation'); }
     if (simple) {
       const cell = valueCell('사업참여기간'), lines = periodLines(period);
       if (cell && lines.length) { setCellLines(cell, lines); emit(cell, 'participationPeriod', person.id); } else put('사업참여기간', '', 'participationPeriod');
@@ -250,10 +264,19 @@ export function createForms(kit) {
     let grid = gridFor(table);
     const cells = cellList(grid);
     if (!cells) return;
-    // 머리글 2줄 다음이 데이터 행. 여러 빈 행이 있으면 첫 줄만 남기고 지운다.
-    if (grid.length > 3 && removeRows(table, grid, grid.slice(3).map((_, i) => i + 3))) grid = gridFor(table);
-    const dataIdx = 2;
+    // 머리글 행(사업명·참여기간·담당업무·발주처) 다음이 데이터 행. 보통은 '경력' 제목 행 다음의 둘째 행이고, 인적사항과 한 표인 서식은 더 아래에 있다. 여러 빈 행은 첫 줄만 남기고 지운다.
+    const headIdx = Math.max(1, careerHeaderRow(grid)), dataIdx = headIdx + 1;
+    { const blankRow = r => r.every(c => !textOf(c).trim() || isExampleText(textOf(c))); const extra = []; for (let r = dataIdx + 1; r < grid.length && blankRow(grid[r]); r++) extra.push(r); if (extra.length && removeRows(table, grid, extra)) grid = gridFor(table); }
+    // 머리글 글로 열 → 값 대응(열 주소 기준). 알 수 없으면 사업명·기간·업무·발주처·비고 순서.
+    const fieldOf = new Map();
+    for (const c of grid[headIdx] || []) {
+      const label = norm(textOf(c)), col = Number(children(c, 'cellAddr')[0]?.getAttribute('colAddr'));
+      fieldOf.set(col, /^사업명|^용역명|^과업명/.test(label) ? 'name' : /^참여기간|^투입기간|^사업기간/.test(label) ? 'period' : /^담당업무|^참여업무|^역할/.test(label) ? 'role' : /^발주처|^발주기관|^수요기관/.test(label) ? 'client' : /^비고/.test(label) ? 'remark' : '');
+    }
+    if (![...fieldOf.values()].includes('name')) ['name', 'period', 'role', 'client', 'remark'].forEach((f, i) => fieldOf.set(i, f));
     const projects = (person.projects || []).filter(p => p?.name);
+    // 인적사항과 한 표인 서식은 원래 빈 경력 칸의 높이가 곧 쓸 수 있는 공간이다.
+    if (headIdx > 1) budget = trHeight(children(table, 'tr')[dataIdx]);
     // 데이터 행은 내용 높이(두 줄 기준)로 줄이고 표 높이를 다시 맞춘다.
     for (const c of grid[dataIdx]) sizeOf(c)?.setAttribute('height', '2400');
     resetTableHeight(table);
@@ -265,16 +288,17 @@ export function createForms(kit) {
     dataTrs.forEach((tr, i) => {
       const p = projects[i], tcs = children(tr, 'tc');
       if (!p) return;
-      const values = [p.name, p.period, p.role, p.client, ''];
+      const values = { name: p.name, period: p.period, role: p.role, client: p.client, remark: '' };
       tcs.forEach(tc => {
-        let v = String(values[colOf(tc)] ?? '').slice(0, 80);
+        const kind = fieldOf.get(colOf(tc)) || '';
+        let v = String(values[kind] ?? '').slice(0, 80);
         // 기간은 '2021.04 ~ 2022.11'. 칸이 좁아 두 줄이 되면 공백 없이 '2021.04~2022.11'.
-        if (colOf(tc) === 1 && / ~ /.test(v)) {
+        if (kind === 'period' && / ~ /.test(v)) {
           const h = charHeightOf(descendants(tc, 'run', true)[0]?.getAttribute('charPrIDRef')) || 1000, m = children(tc, 'cellMargin')[0];
           const inner = attr(sizeOf(tc), 'width', 8000) - attr(m, 'left', 141) - attr(m, 'right', 141);
           if ([...v].reduce((sum, ch) => sum + (ch === '.' ? 0.3 : ch === ' ' ? 0.35 : 0.55) * h * 0.78, 0) > inner * 0.96) v = v.replace(/ ~ /g, '~');
         }
-        setCellText(tc, v); emit(tc, colOf(tc) === 1 ? 'careerPeriod' : 'career', person.id);
+        setCellText(tc, v); emit(tc, kind === 'period' ? 'careerPeriod' : 'career', person.id);
       });
       fitRow(table, tr, 2400);
       used += trHeight(tr); filled++;
@@ -331,5 +355,55 @@ export function createForms(kit) {
     if (!finance.length || finance.some(o => { const v = valueRight(items, o); return v && !norm(v.text); })) onMissing?.('company', 'finance');
     return n;
   }
-  return { isOverviewTable, fillOverview, isGeneralTable, fillGeneral, fitRow, removeRows, estimateHeight, isConsentTable, fillConsent, isResumeHeader, isCareerTable, fillResumes, norm, rowSpanOf };
+
+  // ───── 카드식 업체 서식(일반현황·현황조사서 등) 공통 채우기 (ROUND 7) ─────
+  const NO_DATA_KEYS = new Set(['founded', 'corpNo', 'bizNo', 'bizField', 'capital', 'homepage', 'history']);
+  const CONTACT_KEYS = new Set(['address', 'phone', 'fax', 'email']);
+  const FRAME_ONLY = /^[\s년월일~～∼\-부터까지()（）개월]+$/;
+  /** 비어 있는 사업기간 틀('  년  월 ～  년  월 (  년  개월)', '  년  월  일부터  년  월  일까지')에 날짜를 채운다. */
+  function periodFrame(frame, period) {
+    const ds = [...String(period || '').matchAll(/((?:19|20)\d{2})[.\-/]\s*(\d{1,2})(?:[.\-/]\s*(\d{1,2}))?/g)].map(m => ({ y: +m[1], m: +m[2], d: m[3] ? +m[3] : 0 }));
+    const t = norm(frame);
+    // 시작이 '계약체결일'이고 끝 날짜만 있으면 시작은 글로 적는다.
+    if (ds.length === 1 && /^\s*계약\s*체결일/.test(period || '')) { const e = ds[0]; return /개월/.test(t) && !/일/.test(t.replace('개월', '')) ? `계약체결일 ～ ${e.y}년 ${e.m}월` : `계약체결일부터 ${e.y}년 ${e.m}월 ${e.d || 1}일까지`; }
+    if (ds.length < 2) return '';
+    const [a, b] = [ds[0], ds.at(-1)];
+    const months = Math.max(1, (b.y - a.y) * 12 + (b.m - a.m) + (a.d && b.d && b.d >= a.d - 1 ? 1 : 1));
+    if (/개월/.test(t) && !/일/.test(t.replace('개월', ''))) return `${a.y}년 ${a.m}월 ～ ${b.y}년 ${b.m}월 (${/년개월/.test(t) ? `${Math.floor(months / 12)}년 ${months % 12}개월` : `${months}개월`})`;
+    if (/일부터/.test(t) || (t.match(/일/g) || []).length >= 2) return `${a.y}년 ${a.m}월 ${a.d || 1}일부터 ${b.y}년 ${b.m}월 ${b.d || 1}일까지`;
+    return '';
+  }
+  /** 업체 일반현황류 서식인가: 업체명·대표자·법인등록번호·사업자등록번호·직원수 중 3개 이상. 조직도·인력 표로 오인하지 않는 데 쓴다. */
+  const isCompanyForm = grid => ['companyName', 'ceo', 'corpNo', 'bizNo', 'headcount'].filter(k => grid.flat().some(c => companyKeyOf(textOf(c)) === k)).length >= 3;
+  /** 라벨(업체명·대표자·인력현황·사업명·사업기간 등) 옆 빈 칸에 값을 넣는다. 값이 없는 업체 정보는 onMissing(key)로 알린다. */
+  function fillCompanyForm(table, { company, ceo, headcount, projectName, period, allowProject, onMissing, onWrote, done }) {
+    const items = cellList(gridFor(table)); if (!items) return 0;
+    const keyOfItem = o => companyKeyOf(o.text);
+    const keys = items.map(keyOfItem).filter(Boolean);
+    const companyForm = ['companyName', 'ceo', 'corpNo', 'bizNo', 'headcount'].filter(k => keys.includes(k)).length >= 3;
+    let n = 0; const seen = new Set();
+    for (const o of items) {
+      const key = keyOfItem(o); if (!key) continue;
+      const v = valueRight(items, o); if (!v || v === o) continue;
+      const blank = !norm(v.text), frame = !blank && FRAME_ONLY.test(v.text) && !/\d/.test(v.text);
+      if (!blank && !frame) continue;
+      const put = (text, field = 'name') => { setCellText(v.cell, text); done(v.cell, field); n++; onWrote?.(key); };
+      if (key === 'companyName' && blank && company) { if (norm(o.text) === norm('업체명영문')) continue; put(company); continue; }
+      if (key === 'ceo' && blank) { if (ceo) put(ceo); else if (!seen.has(key)) { seen.add(key); onMissing?.('company', 'ceo'); } continue; }
+      if (key === 'headcount' && blank) { if (headcount) put(`재직 ${headcount}명`); continue; }
+      if (key === 'projectName' && blank && allowProject && projectName) { put(projectName); continue; }
+      if (key === 'projectPeriod' && allowProject) { const text = periodFrame(frame ? v.text : '', period); if (text && (frame || blank)) put(text, 'period'); continue; }
+      if ((blank || frame) && !seen.has(key) && (NO_DATA_KEYS.has(key) || (CONTACT_KEYS.has(key) && companyForm))) { seen.add(key); onMissing?.('company', 'co:' + key); }
+    }
+    // 한 칸 안의 '업체명 :'·'대표자 : (인)' 같은 줄 안 라벨(사용인감계·위임장 아래쪽 등). 뒤가 비어 있을 때만 값을 이어 쓴다.
+    for (const p of descendants(table, 'p', true)) {
+      const t = paraText(p), m = /^(\s*[^:：\d]{1,12}?)\s*([:：])\s*((?:\(\s*인\s*\)|\(\s*서명\s*\)|\(\s*날인\s*\)|㊞)?)\s*$/.exec(t);
+      if (!m) continue;
+      const key = companyKeyOf(m[1]); if (key !== 'companyName' && key !== 'ceo') continue;
+      const value = key === 'companyName' ? company : ceo; if (!value) continue;
+      setParaText(p, `${m[1].trimEnd()} ${m[2]} ${value}${m[3] ? `  ${m[3]}` : ''}`); dropLineLayout(p.parentNode); n++; onWrote?.(key);
+    }
+    return n;
+  }
+  return { isCompanyForm, fillCompanyForm, isOverviewTable, fillOverview, isGeneralTable, fillGeneral, fitRow, removeRows, estimateHeight, isConsentTable, fillConsent, isResumeHeader, isCareerTable, fillResumes, norm, rowSpanOf };
 }
