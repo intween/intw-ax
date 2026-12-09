@@ -478,7 +478,7 @@ function safeValue(record,field,kind,index,opts={}){
     return rule(String(record.taskName||''))||rule(String(record.field||''))||'운영';
   }
   if(field==='remark')return '';
-  if(field==='rate'){const n=Number(record.rate);return `${Number.isFinite(n)&&n>0&&n<=100?n:100}%`;}
+  if(field==='rate'){const n=Number(record.rate);return Number.isFinite(n)&&n>0&&n<=100?`${n}%`:'';}
   if(field==='age')return Number.isFinite(record.age)&&record.age>=0&&record.age<120?`만 ${record.age}세`:'';
   if(field==='certificates'){const c=Array.isArray(record.certificates)?record.certificates.join(', '):typeof record.certificates==='string'?record.certificates:'';return c.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').trim().slice(0,200);}
   if(field==='startDate'||field==='endDate'){const d=dateParts(record[field]);if(d)return opts.periodFormat==='month'?`${d[0]}.${d[1]}`:d[2]?`${d[0]}.${d[1]}.${d[2]}.`:`${d[0]}.${d[1]}.`;}
@@ -933,7 +933,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
     const emitWrite=(cell,field,recordId,kind='staff')=>{darken(cell);styleCell(cell,field);writes.push({cell,sectionName,field,value:textOf(cell),kind,recordId});report.filledCells++;sectionChanged=true;};
     const ordered=()=>[...placedStaff,...staff.filter(item=>!placedStaff.includes(item))];
     // 같은 문서에 '본 용역 수행조직' 조직도가 따로 있으면, 회사 전체 조직도('제안업체 조직')는 채우지 않는다. 조직도가 하나뿐이면 그것을 채운다.
-    const projectOrgExists=topTables(doc).some(t=>/수행|본\s*(?:용역|사업)/.test(headingBefore(t))&&orgSlots(gridFor(t)).length>0);
+    const projectOrgExists=staff.length>0&&!!team&&topTables(doc).some(t=>/수행|본\s*(?:용역|사업)/.test(headingBefore(t))&&orgSlots(gridFor(t)).length>0);
     topTables(doc).forEach((table,index)=>{
       const id=`${sectionName}#${index}`,details=analysis.tables.find(item=>item.id===id);
       let mapping=profiles.get(id)||{kind:'unknown',mode:'repeat',headerRow:details.headerRow};
@@ -962,7 +962,7 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       }
       if(forms.isResumeHeader(grid)||forms.isCareerTable(grid)){handled();return;}
       // 라벨 옆 빈 칸을 채우는 업체 서식 공통 규칙(업체명·대표자·인력현황·사업명·사업기간). 인력·실적 표(반복형)는 제외.
-      if(mapping.mode!=='repeat'||mapping.kind==='unknown'){
+      if((mapping.mode!=='repeat'||mapping.kind==='unknown')&&(forms.isCompanyForm(grid)||!orgSlots(grid).length)){
         const title=formTitleOf(table,grid),ceo=staff.find(p=>/대표이사/.test(p.position||''))||staff.find(p=>/대표/.test(p.position||''));
         if(staff.length||projectName||period)report.companyForms=(report.companyForms||0)+(forms.fillCompanyForm(table,{company:staff.find(p=>p.company)?.company||'',ceo:ceo?.name||'',headcount:staff.length,projectName,period,allowProject:mapping.kind==='unknown',onMissing:(pid,field)=>{if(!missingList.some(m=>m.id===`company:${title||id}`&&m.field===field))missingList.push({id:`company:${title||id}`,field,form:title||id});},done:doneStyle})>0?(handled(),sectionChanged=true,1):0);
       }
@@ -1099,9 +1099,9 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
         // 라벨을 몰라 채우지 못한 열은 서식·열 이름으로 '확인할 것'에 올린다(예: 공동수급).
       if(placed.size){
         const head=grid[mapping.headerRow]||[],mapped=new Set(Object.keys(mapping.columns).map(Number)),title=formTitleOf(table,grid)||id;
-        head.forEach((cell,i)=>{
-          const label=textOf(cell).trim(),n=normalizeLabel(label);
-          if(!label||mapped.has(i)||n.length>14||/^(?:비고|연번|번호|순번|구분|서명|인|날인|동의|합계|소계|계)/.test(n)||isForbiddenHwpxLabel(label))return;
+        head.forEach(cell=>{
+          const i=Number(children(cell,'cellAddr')[0]?.getAttribute('colAddr')),label=textOf(cell).trim(),n=normalizeLabel(label);
+          if(!label||mapped.has(i)||spanOf(cell).colSpan>1||n.length>14||/^(?:비고|연번|번호|순번|구분|서명|인|날인|동의|합계|소계|계)/.test(n)||isForbiddenHwpxLabel(label))return;
           if(!missingList.some(m=>m.id===`company:${title}`&&m.field===`col:${label}`))missingList.push({id:`company:${title}`,field:`col:${label}`,form:title,label:`열 '${label}'(채울 데이터를 알 수 없어 비워 둠)`});
         });
       }

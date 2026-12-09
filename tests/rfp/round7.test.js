@@ -196,3 +196,15 @@ test("ROUND 7 코퍼스 점검기: 합성 HWPX 폴더에서 보고서(JSON·MD)�
   assert.ok(fs.existsSync(path.join(out, "합성.md")) && fs.existsSync(path.join(out, "summary.tsv")));
   fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
 });
+
+test("ROUND 7 리뷰 반영: 참여율은 값이 없으면 지어내지 않고 비우며, 조직도 표에는 업체 서식 규칙을 쓰지 않는다", () => {
+  const rows = [[["성명", 0, 0], ["참여율", 1, 0]], [["", 0, 1], ["", 1, 1]]];
+  const bytes = arch([wrap(tbl(rows, { cols: 2 }))]);
+  const withRate = fillHwpx(bytes, { staff: [{ ...staffOf(1)[0], rate: 70 }] });
+  assert.ok(textsOf(sectionXml(withRate.bytes)).includes("70%"));
+  const none = fillHwpx(bytes, { staff: staffOf(1) });
+  assert.ok(!textsOf(sectionXml(none.bytes)).some(x => /%$/.test(x)));
+  const org = tbl([[["대표이사", 0, 0], ["", 1, 0]], [["○○부문", 0, 1], ["○○부문", 1, 1]], [["직위, 성명", 0, 2], ["직위, 성명", 1, 2]]], { cols: 2 });
+  const out = fillHwpx(arch([wrap(org)]), { staff: staffOf(3), team: { leadId: "s1", ceoId: "s0", divisions: [{ name: "운영 부문", leadId: "s2", memberIds: ["s2"] }] } });
+  assert.ok(!out.report.companyForms, "조직도에는 업체 서식 채우기를 하지 않는다");
+});

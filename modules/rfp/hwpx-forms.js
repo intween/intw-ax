@@ -266,7 +266,7 @@ export function createForms(kit) {
     if (!cells) return;
     // 머리글 행(사업명·참여기간·담당업무·발주처) 다음이 데이터 행. 보통은 '경력' 제목 행 다음의 둘째 행이고, 인적사항과 한 표인 서식은 더 아래에 있다. 여러 빈 행은 첫 줄만 남기고 지운다.
     const headIdx = Math.max(1, careerHeaderRow(grid)), dataIdx = headIdx + 1;
-    if (grid.length > dataIdx + 1 && removeRows(table, grid, grid.slice(dataIdx + 1).map((_, i) => i + dataIdx + 1))) grid = gridFor(table);
+    { const blankRow = r => r.every(c => !textOf(c).trim() || isExampleText(textOf(c))); const extra = []; for (let r = dataIdx + 1; r < grid.length && blankRow(grid[r]); r++) extra.push(r); if (extra.length && removeRows(table, grid, extra)) grid = gridFor(table); }
     // 머리글 글로 열 → 값 대응(열 주소 기준). 알 수 없으면 사업명·기간·업무·발주처·비고 순서.
     const fieldOf = new Map();
     for (const c of grid[headIdx] || []) {
