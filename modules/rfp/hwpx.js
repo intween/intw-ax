@@ -108,6 +108,16 @@ export function readHwpxArchive(input,{fileName='서식.hwpx'}={}) {
 const crcTable=Uint32Array.from({length:256},(_,i)=>{let n=i;for(let bit=0;bit<8;bit++)n=(n&1)?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
 function crc32(data){let crc=0xffffffff;for(const byte of data)crc=crcTable[(crc^byte)&255]^(crc>>>8);return (crc^0xffffffff)>>>0;}
 // 서식 전체를 감싼 한 칸짜리 겉 틀 표(1열·3행 이하) 안의 표도 한 표로 센다(문서 순서: 겉 틀 → 안쪽 표). 데이터 칸 속의 작은 표는 세지 않는다.
+/** 표 바로 앞 문단 몇 개의 글(조직도 소제목 '1. 제안업체 조직 및 인원현황' 같은 것). */
+function headingBefore(table,count=2){
+  let p=table;while(p&&!(p.nodeType===1&&localName(p)==='p'))p=p.parentNode;
+  const out=[];
+  for(let node=p?.previousSibling;node&&out.length<count;node=node.previousSibling){
+    if(node.nodeType!==1||localName(node)!=='p')continue;
+    const t=descendants(node,'t',true).map(x=>x.textContent||'').join('').replace(/\s+/g,' ').trim();if(t)out.push(t);
+  }
+  return out.reverse().join(' ');
+}
 /** 표의 서식 이름: 가까운 앞 문단의 '[별지 N호 서식]'과 표 첫 줄의 제목('제안업체 일반현황'). */
 function formTitleOf(table,grid){
   const first=grid[0],head=first&&first.length===1?textOf(first[0]).trim():'';
@@ -593,16 +603,18 @@ function fillOrg(grid,team,staff,write){
     const n=`${people.length}명`+(/평균경력/.test(text)&&avg!==null?` (평균경력 ${avg}년)`:'');
     return /총/.test(text)&&/[(（]/.test(text)?`(총 ${n})`:n;
   };
-  const entity=new Map(),renamed=new Set(),blanked=new Set();let next=0,done=0;
+  const entity=new Map(),renamed=new Set(),blanked=new Set();let next=0,done=0,leadTaken=false;
   for(const slot of slots){
     const key=slot.key;
     if(!entity.has(key)){
-      if(slot.type==='lead')entity.set(key,lead?{record:lead,others:[]}:null);
+      if(slot.type==='lead'){entity.set(key,lead&&!leadTaken?{record:lead,others:[]}:null);if(lead)leadTaken=true;}
       else if(slot.type==='ceo')entity.set(key,ceo||lead?{record:ceo||lead,others:[]}:null);
       else{const unit=units[next++];entity.set(key,unit?{record:unit.record,others:unit.others,unit}:null);}
     }
     const e=entity.get(key);
     if(!e){
+      // 사업책임자 칸이 둘인 서식: 같은 사람을 두 번 적지 않고 두 번째 칸의 값 자리표시('직위, 성명')를 비운다.
+      if(slot.type==='lead'&&slot.label&&!blanked.has(slot.cell)){blanked.add(slot.cell);write(slot,cell=>{dropLineLayout(cell);for(const para of paragraphsOf(cell))setParaText(para,'');return true;},null,'orgClear');continue;}
       // 쓰지 않는 부문 상자는 머리글(' 부문')과 '책임자/담당자' 라벨까지 비운다.
       if(slot.type==='unit'&&slot.label&&orgLabel(slot.label.text)==='unit'){
         if(!blanked.has(slot.cell)){blanked.add(slot.cell);write(slot,cell=>{dropLineLayout(cell);for(const para of paragraphsOf(cell))setParaText(para,'');return true;},null,'orgClear');}
@@ -942,6 +954,14 @@ export function fillHwpx(input,{fileName='서식.hwpx',mappings,staff=[],perform
       // 카드식(pairs) 표는 부문 상자나 자리표시가 있어야 조직도로 본다(사업책임자 카드의 빈칸과 구분).
       const orgTable=!forms.isCompanyForm(grid)&&(mapping.kind==='unknown'||mapping.mode==='pairs')&&orgSlots(grid).some(slot=>slot.label&&(mapping.kind==='unknown'||slot.type==='unit'||!slot.blank));
       if(orgTable){
+        // 회사 전체 조직도('제안업체 조직 및 인원현황')는 선택한 인력만으로 만들 수 없어 채우지 않고 확인할 것에 올린다. '본 용역 수행조직'은 채운다.
+        const heading=headingBefore(table);
+        if(/(?:제안\s*)?업체\s*조직|회사\s*조직/.test(heading)&&!/수행|본\s*(?:용역|사업)/.test(heading)){
+          const title=formTitleOf(table,grid)||heading;
+          report.unfilled.push({tableId:id,reason:'회사 전체 조직도는 자동으로 채우지 않음'});
+          if(!missingList.some(m=>m.id===`company:${title}`&&m.field==='co:orgchart'))missingList.push({id:`company:${title}`,field:'co:orgchart',form:title});
+          return;
+        }
         if(staff.length&&team){
           const grown=expandOrg(table,grid,team,staff);
           if(grown.columns||grown.rows){grid=grown.grid;sectionChanged=true;report.orgAdded={columns:(report.orgAdded?.columns||0)+grown.columns,rows:(report.orgAdded?.rows||0)+grown.rows};}
