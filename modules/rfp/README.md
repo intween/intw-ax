@@ -2,6 +2,7 @@
 
 `/rfp` 화면과 `/api/rfp` API는 포털의 Google 세션과 계정 승인 정책을 공유한다. 채우기와 추천은 호출자가 선택한 ID 또는 RLS로 조회한 후보로 처리한다. 증명서 발급과 서류 만료 확인은 전체 데이터 관리 권한이 필요하다.
 
+- `fill-engine.js`, `fill-data.js`, `app/rfp/FillAuto.jsx` — **서식 채우기(현행)**. 「인트윈 입찰 관리」(Apps Script)의 제안요청서 서식 자동 작성 엔진(FILL)을 옮긴 것. 한글파일은 브라우저에서 고치고(①읽기→②규칙→③투입팀→④기준 데이터→⑤AI 남은 빈칸→⑥저장), 서버는 기준 데이터(`p2_rfp_basedata` + 명부 `p2_people` + 실적 `p2_performance`)와 Claude Opus 5.5 호출만 맡는다. Claude에는 이름 대신 S번호를 보내고 생년월일·나이·연락처는 보내지 않는다. 기준 데이터는 ★과업 DB 엑셀을 올려 바꾼다(관리자).
 - `text.js`, `hwp-worker.cjs` — HWP 5·HWPX·텍스트 PDF 본문 추출
 - `hwpx.js`, `requirements.js` — HWPX 분석, 요구사항 위치 표시, 채우기 및 재열기 검증
 - `compare.js`, `comparePdf.js` — 본문 개정 비교와 한국어 PDF

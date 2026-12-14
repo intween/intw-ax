@@ -13,6 +13,7 @@ import { buildCandidates, explain, parseEvaluation, sanitizeCriteria, scoreSelec
 import { buildPerson, renderCertificate } from './certificate.js';
 import { evaluateDocuments } from './documents.js';
 import { applyPlan, chunkUnits, outlineOf, planUnits } from '../plan/doc.js';
+import { aiFillChunk, aiPlanTeam, fillAiEnabled, FILL_MODEL, readBaseWorkbook, saveBaseData } from './fill-data.js';
 import { PLAN_MODES, PLAN_RFP_CHARS, writePlanChunk } from '../plan/ai.js';
 
 export const MAX_UPLOAD = 4 * 1024 * 1024; // Vercel 함수 요청 본문 한도(4.5MB) 안쪽
@@ -201,6 +202,30 @@ export const actions = {
     const out = renderCertificate(bytes, json(form, 'sample', {}), person, { fileName: name });
     return { fileName: out.fileName, replaced: out.replaced, warnings: out.warnings, dataBase64: b64(out.bytes) };
   },
+  // ── 제안요청서 서식 자동 작성(FILL 엔진). 채우기 자체는 화면(브라우저)에서 하고, 서버는 기준 데이터와 Claude만 맡는다.
+  async 'fill-base'(_input, { base }) {
+    return { ...base, ai: { enabled: fillAiEnabled(), model: FILL_MODEL } };
+  },
+  async 'fill-import'(form, { db }) {
+    const { name, bytes } = await fileBytes(form, 'file');
+    if (!/\.xlsx$/i.test(name)) throw new UserError('엑셀(.xlsx) 파일을 올려 주세요. 구글 시트는 [파일 → 다운로드 → Microsoft Excel]로 받을 수 있어요.');
+    let parsed;
+    try { parsed = await readBaseWorkbook(bytes); } catch { throw new UserError('엑셀 파일을 읽지 못했어요.'); }
+    if (!Object.keys(parsed.found).length) throw new UserError(`가져올 탭이 없어요. ${parsed.skipped.join(' · ')}`);
+    try { return { saved: await saveBaseData(db, parsed.found, { source: name }), skipped: parsed.skipped }; }
+    catch (e) { throw new UserError(e.message, e.status || 503); }
+  },
+  async 'fill-plan'(body, { base }) {
+    if (!body || typeof body !== 'object') throw new UserError('요청이 올바르지 않아요.');
+    try { return await aiPlanTeam(base, body); } catch (e) { throw new UserError(`AI 팀 구성 실패: ${String(e.message || '').slice(0, 120)}`, 502); }
+  },
+  async 'fill-ai'(body, { base }) {
+    if (!body || typeof body !== 'object') throw new UserError('요청이 올바르지 않아요.');
+    try { return await aiFillChunk(base, body); } catch (e) { throw new UserError(`AI 채우기 실패: ${String(e.message || '').slice(0, 120)}`, 502); }
+  },
+  async 'fill-log'(body) {
+    return { ok: true, fileName: String(body?.fileName || '').slice(0, 200), cells: Math.max(0, Number(body?.cells) || 0), team: Math.max(0, Number(body?.team) || 0), ai: Boolean(body?.ai) };
+  },
   async documents(body) { return { items: evaluateDocuments(body?.items) }; },
   // 세부계획안: 뼈대 HWPX(그림 뺀 것)의 문단을 뽑고(plan-units), 묶음마다 Claude가 다시 쓰고(plan-write), 한 번에 적용(plan-apply).
   async 'plan-units'(form) {
@@ -224,4 +249,4 @@ export const actions = {
     return { fileName: `${title || name.replace(/(_변환)?\.hwpx$/i, '')}_세부계획안_${stamp}.hwpx`, report: out.report, dataBase64: b64(out.bytes) };
   },
 };
-export const FORM_ACTIONS = new Set(['analyze', 'fill', 'team-plan', 'text', 'compare', 'certificate', 'plan-units', 'plan-apply']);
+export const FORM_ACTIONS = new Set(['fill-import', 'analyze', 'fill', 'team-plan', 'text', 'compare', 'certificate', 'plan-units', 'plan-apply']);

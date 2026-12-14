@@ -101,3 +101,11 @@
 .rfp-slot h5 { margin:0 0 6px; font-size:13px; }
 .rfp-chip2 { display:inline-block; margin:2px; padding:3px 10px; border:1px solid #bacbe0; border-radius:14px; background:var(--paper); cursor:grab; font-size:13px; }
 @media (max-width:760px) { .rfp-board2 { grid-template-columns:1fr; } }
+/* 서식 자동 작성(FillAuto) */
+.rfp-table{width:100%;border-collapse:collapse;margin:8px 0;font-size:14px}
+.rfp-table th,.rfp-table td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.rfp-table th{background:#f6f7f9;font-weight:600}
+.rfp-steps{list-style:none;padding:0;margin:12px 0}
+.rfp-steps li{padding:6px 0;border-bottom:1px dashed var(--line)}
+.rfp-steps .rfp-step-err{color:#b3261e}
+.rfp-steps .rfp-step-done b{color:#1f7a3f}

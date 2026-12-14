@@ -1,4 +1,6 @@
 import { UserError } from './service.js';
+import { loadBaseData } from './fill-data.js';
+import { readCompany } from '../certificates/store.js';
 
 const specs = {
   staff: {
@@ -97,6 +99,11 @@ export async function rfpRecords(db, action, input) {
     if (!data) throw new UserError('발급할 수 있는 재직 인력을 선택하세요.');
     if (!data.hired_on) throw new UserError('명부에 입사일을 입력한 뒤 발급하세요.');
     return { person: data };
+  }
+  if (action === 'fill-import') return { db };
+  if (['fill-base', 'fill-plan', 'fill-ai'].includes(action)) {
+    const company = await readCompany(db).catch(() => null);
+    return { base: await loadBaseData(db, { company }) };
   }
   if (!['candidates', 'fill', 'team-plan', 'recommend', 'org', 'evaluate'].includes(action)) return {};
   const picked = action === 'fill' || action === 'team-plan';

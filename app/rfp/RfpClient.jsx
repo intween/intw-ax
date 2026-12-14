@@ -1,16 +1,9 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspaceSection } from '../../components/WorkspaceShell';
-import { convertLegacyHwp } from '../../modules/rfp/browser-convert';
-import { hwpxToPdf } from '../../modules/rfp/browser-pdf';
-import { suggestedSelection } from '../../modules/rfp/form-suggestions';
-import { useDisplay } from '../../lib/use-display';
-import { needsSkeleton, restoreBinaries, serverCopy } from '../../modules/rfp/skeleton';
-import { excludeReason } from '../../modules/rfp/recommend';
-import { EvalPanel } from './Evaluation';
-import { OrgEditor } from './OrgEditor';
-import { PlanTab, SampleBar } from './PlanTab';
-import { useSaver, WorkBar, WorksTab } from './Works';
+import { PlanTab } from './PlanTab';
+import { WorksTab } from './Works';
+import { FillAuto } from './FillAuto';
 
 /** 실제 진행률: 업로드 바이트(XHR upload.onprogress) → 서버 처리(응답 대기) → 완료. */
 function call(action, body, onState, { blob = false, eta = null } = {}) {
@@ -186,261 +179,6 @@ function FileDrop({ formats, label, file, disabled, select }) {
   </div>;
 }
 
-function FillTab({ candidates, previous, remember, handoff, onContinue }) {
-  const setup = useTask(), apply = useTask(), suggest = useTask(), display = useDisplay();
-  const saver = useSaver(), formSaver = useSaver(), [arrived, setArrived] = useState(null);
-  // 다른 탭·작업함에서 넘겨받은 파일을 서식으로 연다.
-  useEffect(() => { if (handoff?.tool === 'fill') { changeFile(handoff.file); setArrived(handoff.file.name); } }, [handoff]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [source, setSource] = useState(null), [template, setTemplate] = useState(null);
-  const [analysis, setAnalysis] = useState(null), [title, setTitle] = useState(''), autoTitle = useRef('');
-  const [staff, setStaff] = useState([]), [perf, setPerf] = useState([]), [mapping, setMapping] = useState('');
-  const [notice, setNotice] = useState('');
-  const [why, setWhy] = useState(null), [orgPlan, setOrgPlan] = useState(null), [evalData, setEvalData] = useState(null);
-  const planTask = useTask(), evalTask = useTask();
-  const busy = setup.busy || apply.busy || suggest.busy || planTask.busy || evalTask.busy;
-  const prepareForm = (doc, extra = {}) => {
-    const form = new FormData();
-    form.set('file', doc);
-    Object.entries(extra).forEach(([key, value]) => form.set(key, value));
-    return form;
-  };
-  // 1MB가 넘는 HWPX는 그림을 뺀 뼈대만 서버로 보내고, 받은 결과에 이 브라우저가 그림을 다시 넣는다.
-  const withPictures = async (b64) => {
-    const filled = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-    return !needsSkeleton(template) ? filled : restoreBinaries(filled, new Uint8Array(await template.arrayBuffer()));
-  };
-  const open = () => setup.run(async progress => {
-    const doc = /\.hwp$/i.test(source.name) ? await convertLegacyHwp(source, progress) : source;
-    setTemplate(doc);
-    const result = await call('analyze', prepareForm(await serverCopy(doc)), progress, { eta: 10 });
-    setAnalysis(result);
-    // 사업명 칸이 비어 있으면 문서에서 읽은 사업명을 넣어 둔다(추천·채우기가 이 이름을 쓴다).
-    if (result.projectName && result.projectName.length >= 6) {
-      // 사람이 쓴 이름은 그대로 두고, 이전 문서에서 자동으로 넣은 이름이거나 비어 있으면 새 문서의 사업명으로 바꾼다.
-      const previousAuto = autoTitle.current; autoTitle.current = result.projectName;
-      setTitle(current => !current.trim() || current === previousAuto ? result.projectName : current);
-    } else {
-      const previousAuto = autoTitle.current; autoTitle.current = '';
-      if (previousAuto) setTitle(current => current === previousAuto ? '' : current);
-    }
-    remember({ source, template: doc, analysis: result });
-    // 처음 연 문서는 작업함에 둔다(HWP면 변환본). 예시·작업함에서 가져온 문서는 이미 저장소에 있다.
-    if (!['sample', 'work'].includes(source.origin)) saver.save({ kind: 'rfp', data: doc, name: doc.name, note: doc !== source ? `원본 ${source.name}에서 변환` : '서식 채우기에서 연 문서' });
-    return result;
-  });
-  const pickRecommendations = () => suggest.run(async progress => {
-    const recommendation = await call('recommend', {
-      name: title.trim() || template.name,
-      body: analysis.recommendationText,
-    }, progress);
-    const selection = suggestedSelection(analysis.analysis.tables, recommendation);
-    if (!selection.staff.length && !selection.performance.length) {
-      throw new Error('이 서식에서 추천을 적용할 빈 표를 찾지 못했거나 유사 자료가 없습니다. 사업명을 입력하거나 표 매핑을 검토해 주세요.');
-    }
-    setStaff(selection.staff);
-    setPerf(selection.performance);
-    setOrgPlan(null);
-    setWhy({
-      staff: selection.staff.map(id => { const p = recommendation.people.find(x => x.id === id); return { id, name: p?.name || '인력', reasons: p?.reasons || [] }; }),
-      performance: selection.performance.map(id => { const m = recommendation.matches.find(x => x.id === id); return { id, name: m?.taskName || '실적', reasons: m?.reasons || [], score: m?.scorePct }; }),
-    });
-    apply.setResult(null);
-    setNotice(`인력 ${selection.staff.length}명, 실적 ${selection.performance.length}건을 선택했습니다. 요건 충족 여부와 제출 건수를 검토해 주세요.`);
-    return recommendation;
-  });
-  // 표 분류기 제안: 확인 필요 표 하나를 인력·실적 표로 지정한다(기존 매핑 JSON이 있으면 그 위에, 없으면 분석 결과 위에 한 표만 바꿈).
-  const useSuggestion = table => {
-    let base;
-    try { base = mapping.trim() ? JSON.parse(mapping) : null; } catch { base = null; }
-    base ||= analysis.analysis.tables.map(({ id, kind, mode, headerRow, columns, pairs }) => ({ id, kind, mode, headerRow, columns, pairs }));
-    const { kind, mode, headerRow, columns, pairs } = table.suggestion;
-    setMapping(JSON.stringify(base.map(item => item.id === table.id ? { id: table.id, kind, mode, headerRow, columns, pairs } : item), null, 2));
-    apply.setResult(null);
-    setNotice(`${table.id} 표를 ${table.suggestion.label} 표로 채우도록 지정했습니다. '채우기 검증'으로 확인하세요.`);
-  };
-  // 채운 서식은 HWPX로 작업함에 남긴다(PDF로 받았어도 이어서 고칠 수 있게).
-  const keepForm = (bytes, name, count = perf.length) => formSaver.save({ kind: 'form', data: bytes, name, note: `제안요청서 ${template.name} · 인력 ${staff.length}명 · 실적 ${count}건` });
-  // format: 'hwpx'는 채운 파일 그대로, 'pdf'는 채운 HWPX를 이 브라우저에서 쪽 이미지 PDF로 바꿔 내려받는다.
-  const fill = (preview, format = 'hwpx', perfIds = perf) => apply.run(async progress => {
-    const usePlan = orgPlan || apply.result?.plan;
-    const form = prepareForm(await serverCopy(template), {
-      staffIds: JSON.stringify(staff), performanceIds: JSON.stringify(perfIds), format,
-      ...(title.trim().length >= 6 ? { projectName: title.trim() } : {}),
-      ...(usePlan ? { plan: JSON.stringify(usePlan) } : {}),
-      ...(preview ? { preview: '1' } : {}), ...(mapping.trim() ? { mappings: mapping } : {}),
-    });
-    // 예상 시간: Claude 작성안을 새로 만들 때 약 40초, 규칙 작성안·재사용이면 약 8초(PDF는 쪽당 1초 정도 더).
-    const eta = (!usePlan && staff.length && analysis?.aiPlan ? 40 : 8) + (format === 'pdf' && !preview ? 20 : 0);
-    const result = await call('fill', form, progress, { eta });
-    if (!preview && result.dataBase64) {
-      const bytes = await withPictures(result.dataBase64);
-      if (format === 'pdf') {
-        const pdf = await hwpxToPdf(bytes, progress);
-        progress(null);
-        download(new Blob([pdf.bytes], { type: 'application/pdf' }), result.fileName.replace(/\.hwpx$/i, '') + '.pdf');
-        if (!result.report.sensitive) keepForm(bytes, result.fileName, perfIds.length);
-        return { ...result, saved: `PDF ${pdf.pages}쪽` };
-      }
-      download(new Blob([bytes], { type: 'application/hwp+zip' }), result.fileName);
-      if (!result.report.sensitive) keepForm(bytes, result.fileName, perfIds.length);
-      return { ...result, saved: 'HWPX' };
-    }
-    return result;
-  });
-
-  function changeFile(file) {
-    setArrived(null);
-    setSource(file);
-    setTemplate(null);
-    setAnalysis(null);
-    setStaff([]);
-    setPerf([]);
-    setMapping('');
-    setNotice('');
-    setWhy(null);
-    setOrgPlan(null);
-    setEvalData(null);
-    apply.setResult(null);
-    suggest.setResult(null);
-    planTask.setResult(null);
-    evalTask.setResult(null);
-  }
-
-  function restore() {
-    changeFile(previous.source);
-    setTemplate(previous.template);
-    setAnalysis(previous.analysis);
-  }
-
-  const eligible = Boolean(template && analysis && staff.length + perf.length);
-  const whyMap = { staff: Object.fromEntries((why?.staff || []).map(x => [x.id, x.reasons])), performance: Object.fromEntries((why?.performance || []).map(x => [x.id, x.reasons])) };
-  // 완료되지 않은 실적(종료일이 오늘 이후·'진행중'·이번 제안요청서 사업)은 추천에서 빠지고, 목록에는 회색으로 남아 직접 추가할 수 있다.
-  const ownNames = [title.trim(), String(template?.name || '').replace(/\.(hwpx?|pdf)$/i, '').replace(/제안\s*요청서/g, '').trim()].filter(Boolean);
-  const excludedMap = Object.fromEntries((candidates.data?.performance || []).map(row => [row.id, excludeReason(row, { ownNames })]).filter(([, reason]) => reason));
-  const makePlan = () => planTask.run(async progress => {
-    const form = prepareForm(await serverCopy(template), { staffIds: JSON.stringify(staff), performanceIds: JSON.stringify(perf) });
-    const out = await call('team-plan', form, progress, { eta: analysis?.aiPlan ? 40 : 8 });
-    setOrgPlan(out.plan);
-    apply.setResult(null);
-    return out;
-  });
-  const evaluate = () => evalTask.run(async progress => {
-    const out = await call('evaluate', { name: title.trim() || template.name, body: analysis.recommendationText, criteria: analysis.evaluation?.criteria || [], totalPoints: analysis.evaluation?.totalPoints }, progress);
-    setEvalData(out);
-    return out;
-  });
-  // 체크리스트에서 고른 실적으로 곧바로 서식을 채워 내려받는다.
-  const applyEvaluation = ids => { setPerf(ids); fill(false, 'hwpx', ids); };
-  const result = apply.result;
-  return <section className="rfp-card">
-    <div className="rfp-heading"><h2>서식 분석 및 자동 채우기</h2><Help label="HWP 변환">
-      <p>일반 HWP 5.0~5.1은 이 브라우저 안에서 HWPX로 바꿉니다. 원본은 변환 서버에 보내지 않습니다. 분석과 채우기에는 변환본을 사용합니다. 변환 후 도형·쪽 배치·글꼴은 한컴에서 원본과 비교하세요.</p>
-    </Help></div>
-    <p className="muted">HWP 또는 HWPX 서식을 열고, 분석 결과에 맞춰 인력과 실적을 선택하세요.</p>
-    {arrived && <p className="rfp-handoff" role="status">‘{arrived}’을(를) 가져왔습니다. 아래 버튼으로 분석하세요.</p>}
-    <WorkBar kinds="rfp" disabled={busy} onPick={changeFile} />
-    <SampleBar kind="rfp" disabled={busy} onPick={changeFile} />
-    <FileDrop formats={['hwp', 'hwpx']} label="HWP 또는 HWPX 서식 파일" file={source} disabled={busy} select={changeFile} />
-    <div className="rfp-row">
-      {previous && previous.source !== source && <button type="button" disabled={busy} onClick={restore}>직전 서식 다시 열기</button>}
-      <button className="primary" onClick={open} disabled={busy || !source}>{/\.hwp$/i.test(source?.name || '') ? 'HWPX로 변환하고 분석' : '서식 분석'}</button>
-      {template && template !== source && <button onClick={() => download(template, template.name)}>변환 HWPX 내려받기</button>}
-    </div>
-    <Status t={setup} />
-    {analysis && <div className="rfp-next">
-      {saver.view}
-      <button type="button" onClick={() => onContinue('plan', 'rfp', template)} disabled={busy}>→ 이 제안요청서로 세부계획안 작성</button>
-    </div>}
-    {analysis && <>
-      <section className="rfp-step">
-        <h3>추천으로 자료 선택</h3>
-        <label>공고·사업명 <input value={title} maxLength={150} onChange={event => setTitle(event.target.value)} placeholder="문서에 적힌 사업명 또는 핵심 키워드" /></label>
-        <div className="rfp-row">
-          <button className="primary" onClick={pickRecommendations} disabled={busy}>추천 자료 자동 선택</button>
-          <Help label="추천 자료"><p>사업명과 문서 본문을 바탕으로 유사 실적을 찾고, 재직 인력을 확인된 정보와 근속 기준으로 정렬합니다. 채울 수 있는 빈 행만큼 선택하며 경력요건의 충족을 보증하지 않습니다.</p></Help>
-        </div>
-        {notice && <p className="rfp-ok" role="status">{notice}</p>}
-        {why && <details className="rfp-why-box" open><summary>선택한 이유 · 인력 {why.staff.length}명 · 실적 {why.performance.length}건</summary>
-          <h4>인력</h4><ul className="rfp-why-list">{why.staff.map(x => <li key={x.id}><strong>{x.name}</strong> — {x.reasons.join(' · ') || '재직 인력 순서'}</li>)}</ul>
-          <h4>실적</h4><ul className="rfp-why-list">{why.performance.map(x => <li key={x.id}><strong>{x.name}</strong>{x.score != null ? ` (${x.score}점)` : ''} — {x.reasons.join(' · ') || '유사도 순'}</li>)}</ul></details>}
-        <Status t={suggest} />
-        {candidates.pending && <Progress state={{ phase: '인력·실적 조회 중', pct: null }} />}
-        {candidates.error && <p className="rfp-err" role="alert">{candidates.error}</p>}
-        {candidates.data && <div className="rfp-grid">
-          <CandidateList label="재직 인력" rows={candidates.data.staff} values={staff} setValues={value => { setStaff(value); setOrgPlan(null); apply.setResult(null); }} reasons={whyMap.staff} board describe={row => [row.name, row.department].filter(Boolean).join(' · ')} />
-          <CandidateList label="실적" rows={candidates.data.performance} values={perf} setValues={value => { setPerf(value); apply.setResult(null); }} reasons={whyMap.performance} board excluded={excludedMap} describe={row => [row.taskName || '제목 미기재', row.year].filter(Boolean).join(' · ')} />
-        </div>}
-      </section>
-      <section className="rfp-step">
-        <h3>평가기준으로 실적 고르기</h3>
-        <p className="muted">{analysis.evaluation?.found ? `제안요청서에서 수행실적 평가요소 ${analysis.evaluation.criteria.length}개를 찾았습니다. 배점이 높아지도록 실적을 고르고, 근거와 예상 점수를 보여 드립니다.` : '제안요청서에서 수행실적 평가기준(배점)을 찾지 못했습니다. 비슷한 실적 순으로 후보를 보여 드립니다.'}</p>
-        <div className="rfp-row"><button className="primary" onClick={evaluate} disabled={busy}>평가기준 분석</button></div>
-        <Status t={evalTask} />
-        {evalData && <EvalPanel key={evalData.selectedIds.join('|') + evalData.candidates.length} data={evalData} parsed={analysis.evaluation} disabled={busy} onApply={applyEvaluation} />}
-      </section>
-      {staff.length > 0 && <section className="rfp-step">
-        <h3>조직도 설정</h3>
-        <p className="muted">선택한 인력으로 PM·부문·담당업무 작성안을 만든 뒤 고쳐 쓸 수 있습니다. 만들지 않으면 채울 때 자동으로 만듭니다.</p>
-        <div className="rfp-row"><button className="primary" onClick={makePlan} disabled={busy}>{orgPlan ? '작성안 다시 만들기' : '조직도 작성안 만들기'}</button>
-          {orgPlan && <button onClick={() => setOrgPlan(null)} disabled={busy}>설정 버리고 자동으로</button>}</div>
-        <Status t={planTask} />
-        {orgPlan && <OrgEditor plan={orgPlan} people={candidates.data?.staff || []} onChange={value => { setOrgPlan(value); apply.setResult(null); }} disabled={busy} />}
-      </section>}
-      <details className="rfp-mapping"><summary>표 매핑 직접 설정</summary>
-        <div className="rfp-row"><button onClick={() => setMapping(JSON.stringify(analysis.analysis.tables.map(({ id, kind, mode, headerRow, columns, pairs }) =>
-          ({ id, kind, mode, headerRow, columns, pairs })), null, 2))}>분석 결과 불러오기</button>
-          <Help label="표 매핑"><p>자동 판정이 맞지 않을 때만 사용하세요. 표 ID는 아래 분석 결과에 있습니다. 종류는 인력 staff 또는 실적 performance이며 머리글 행과 열 번호는 0부터 시작합니다. JSON을 지우면 자동 매핑을 사용합니다.</p></Help></div>
-        <label>표 매핑(JSON 배열)<textarea value={mapping} onChange={event => { setMapping(event.target.value); apply.setResult(null); }} placeholder="비우면 자동 매핑을 사용합니다" /></label>
-      </details>
-      <details><summary>분석 결과 · 표 {analysis.analysis.tables.length}개</summary>
-        <div className="table-wrap"><table><thead><tr><th>표 ID</th><th>종류</th><th>방식</th><th>빈 자리</th><th>확인 사항</th></tr></thead><tbody>
-          {analysis.analysis.tables.map(table => <tr key={table.id}><td>{table.id}</td>
-            <td>{{ staff: '인력', performance: '실적', unknown: '확인 필요' }[table.kind]}</td>
-            <td>{table.mode === 'pairs' ? '라벨형' : '반복표'}</td><td>{table.availableRows}</td>
-            <td>{table.warnings.join(' ')}{table.suggestion && <> <button type="button" onClick={() => useSuggestion(table)} disabled={busy}>이 표를 {table.suggestion.label} 표로 채우기</button></>}</td></tr>)}
-        </tbody></table></div>
-        {!!analysis.requirements.forms.length && <ul>{analysis.requirements.forms.map(form => <li key={form.number + form.title}>{form.title} · {form.label}</li>)}</ul>}
-        {!!analysis.requirements.requirements.length && <ul>{analysis.requirements.requirements.map(req => <li key={req.text}>{req.text}</li>)}</ul>}
-      </details>
-      <div className="rfp-row">
-        <button onClick={() => fill(true)} disabled={busy || !eligible}>채우기 검증</button>
-        <button className="primary" onClick={() => fill(false, 'hwpx')} disabled={busy || !eligible}>HWPX로 내려받기</button>
-        <button className="primary" onClick={() => fill(false, 'pdf')} disabled={busy || !eligible}>PDF로 내려받기</button>
-        <Help label="내려받기 형식"><p>HWPX는 한컴오피스에서 이어서 고칠 수 있는 파일입니다. PDF는 채운 문서를 이 브라우저에서 쪽마다 그려 만든 제출·공유용 파일로, 글자 선택은 되지 않습니다.{display.activity && ' 내려받은 기록은 설정 › 활동 기록에서 볼 수 있습니다.'}</p></Help>
-        {!eligible && <span className="muted">추천을 적용하거나 인력·실적을 하나 이상 선택하세요.</span>}
-      </div>
-      <Status t={apply} />
-      {result && <div className={result.downloadBlocked ? 'rfp-err' : 'rfp-ok'}>
-        <strong>{result.downloadBlocked ? '일부 자료가 미반영되어 다운로드를 보류했습니다.' : '산출물 재열기 검증 통과'}</strong>
-        {result.saved && !result.downloadBlocked && <div>{result.saved} 파일을 내려받았습니다.{display.activity && <> <a href="/activity">활동 기록 보기</a></>}</div>}
-        {result.report.sensitive && <p className="muted">연령·연락처가 들어 있어 팀 공유 작업함에는 자동 저장하지 않았습니다.</p>}
-        {result.saved && !result.downloadBlocked && <div className="rfp-next">{formSaver.view}
-          <button type="button" onClick={() => onContinue('plan', 'rfp', template)}>→ 세부계획안 작성으로 이어가기</button>
-          <button type="button" onClick={() => onContinue('works')}>작업함 보기</button>
-          <small className="muted">세부계획안에는 채운 서식이 아닌 제안요청서 원문을 넘깁니다(인력 이름을 AI에 보내지 않도록).</small></div>}
-        {result.plan && <TeamPlan plan={result.plan} people={candidates.data?.staff || []} orgCells={result.report.org || 0} />}
-        <div>채운 셀 {result.report.filledCells} · 채운 행 {result.report.filledRows} · 검증 셀 {result.report.verification.checkedCells} · 초과 {result.report.overflow.length} · 미반영 {result.report.unfilled.length}</div>
-        {result.downloadBlocked && <p>선택 건수를 줄이거나 분석 결과에서 표 종류와 빈 행을 확인해 주세요.</p>}
-        {result.report.checks?.length > 0 && <details className="rfp-checks" open><summary>확인할 것 {result.report.checks.length}건 — 칸은 비워 두었습니다</summary>
-          <ul>{result.report.checks.map(check => <li key={check}>{check}</li>)}</ul></details>}
-        <ul>{result.report.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
-      </div>}
-    </>}
-  </section>;
-}
-
-/** 서식에 넣은 작성안(PM·부문·담당업무)을 사람 이름으로 보여 준다. */
-function TeamPlan({ plan, people, orgCells }) {
-  const name = id => people.find(p => p.id === id)?.name || '선택 인력';
-  return <details className="rfp-plan" open>
-    <summary>작성안 · {plan.source === 'ai' ? 'Claude AI가 제안요청서를 읽고 작성' : '규칙 기반(직위·부서 기준)'}{orgCells ? ` · 조직도 ${orgCells}칸` : ''}</summary>
-    <p>사업책임자(PM) <strong>{plan.leadId ? name(plan.leadId) : '미정'}</strong>{plan.divisions.length ? <> · 부문 {plan.divisions.map(d => `${d.name}(${name(d.leadId)})`).join(', ')}</> : null}</p>
-    <ul>{Object.entries(plan.members).map(([id, m]) => <li key={id}>{name(id)} · {m.assignment || '-'} · {m.role}{m.capability ? ` · 수행능력: ${m.capability}` : ''}{m.mainWork ? ` · 실적: ${m.mainWork}` : ''}</li>)}</ul>
-    {plan.notes?.map(note => <p key={note} className="muted">{note}</p>)}
-    <p className="muted">주요업무 수행능력은 이번 사업 담당업무에 맞춘 문구이고(사업명 없음), 주요 수행실적은 그 사람 입사 후의 회사 실적에서 골랐으며, 근무경력은 당사 재직기간입니다. 개인 참여 여부와 이전 직장 경력은 제출 전에 확인하세요.</p>
-  </details>;
-}
-
 function TextTab() {
   // 추출과 비교는 각자 상태를 가진다(한쪽 오류가 다른 카드에 뜨지 않도록). 파일을 고르면 바로 실행한다.
   const x = useTask(), c = useTask(), one = useRef(), a = useRef(), b = useRef();
@@ -505,10 +243,8 @@ const TABS = [['text', '제안요청서 읽기·개정 비교'], ['fill', '서�
 export { call, download, FileDrop, CandidateList, Help, useTask, Status, Progress, useCandidates };
 export default function RfpClient({ canManage, initialTool }) {
   const [section, setTab] = useWorkspaceSection('tool', 'fill', initialTool);
-  const [previous, remember] = useState(null);
   const tabs = canManage ? TABS : TABS.filter(([id]) => id !== 'docs');
   const tab = tabs.some(([id]) => id === section) ? section : 'fill';
-  const candidates = useCandidates(tab === 'fill');
   // 탭을 옮겨도 작업 중인 화면이 사라지지 않게 한 번 연 탭은 숨겨 둔 채 유지한다.
   const [opened, setOpened] = useState(() => new Set([tab]));
   useEffect(() => { setOpened(set => (set.has(tab) ? set : new Set([...set, tab]))); }, [tab]);
@@ -517,7 +253,7 @@ export default function RfpClient({ canManage, initialTool }) {
   const onContinue = (tool, slot, file) => { if (file) setHandoff({ tool, slot, file, at: Date.now() }); setTab(tool); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const panes = {
     text: () => <TextTab />,
-    fill: () => <FillTab candidates={candidates} previous={previous} remember={remember} handoff={handoff} onContinue={onContinue} />,
+    fill: () => <FillAuto canManage={canManage} handoff={handoff} onContinue={onContinue} />,
     plan: () => <PlanTab handoff={handoff} onContinue={onContinue} />,
     works: () => <WorksTab onContinue={onContinue} />,
     rec: () => <RecTab />,

@@ -6,6 +6,8 @@ import { logActivity } from '../../lib/activity.mjs';
 export function rfpActivity(action, input, result) {
   if (action === 'compare-pdf') return { action: 'rfp.compare_pdf', label: '제안요청서 개정 비교 PDF', fileName: result.fileName, format: 'pdf', detail: { added: Number(input?.added) || 0, removed: Number(input?.removed) || 0 } };
   if (action === 'plan-apply' && result?.dataBase64) return { action: 'rfp.plan', label: `세부계획안 작성 · 문단 ${result.report?.changed ?? 0}개`, fileName: result.fileName, format: 'hwpx', detail: { changed: result.report?.changed ?? 0 } };
+  if (action === 'fill-log') return { action: 'rfp.fill', label: `제안요청서 서식 자동 작성 · ${result.cells}칸 · 투입 ${result.team}명${result.ai ? ' · AI' : ''}`, fileName: result.fileName, format: 'hwpx', detail: { cells: result.cells, team: result.team, ai: result.ai } };
+  if (action === 'fill-import') return { action: 'rfp.basedata', label: `제안서 기준 데이터 가져오기 · ${result.saved.map(s => `${s.kind} ${s.count}`).join(', ')}`, fileName: input?.get?.('file')?.name || '', format: 'xlsx', detail: { saved: result.saved } };
   if (action !== 'fill' || !result?.dataBase64) return null;
   const pdf = input?.get?.('format') === 'pdf';
   const count = key => { try { return JSON.parse(input.get(key) || '[]').length; } catch { return 0; } };
@@ -26,11 +28,11 @@ export function createHandler(authenticate, records, checkOrigin) {
     if (role === 'signed_out') return fail(401, 'UNAUTHENTICATED', '로그인이 필요합니다.');
     if (!activeRoles.includes(role)) return fail(403, 'FORBIDDEN', '이 기능을 사용할 권한이 없습니다.');
     const { action } = await params;
-    if (['certificate', 'documents'].includes(action) && !allRoles.includes(role)) {
+    if (['certificate', 'documents', 'fill-import'].includes(action) && !allRoles.includes(role)) {
       return fail(403, 'FORBIDDEN', '전체 데이터 관리 권한이 필요합니다.');
     }
     if (action !== 'candidates' && !Object.hasOwn(actions, action)) return fail(404, 'NOT_FOUND', '지원하지 않는 기능입니다.');
-    if ((request.method === 'GET') !== ['status', 'candidates'].includes(action)) return fail(405, 'METHOD', '요청 방식을 확인해 주세요.');
+    if ((request.method === 'GET') !== ['status', 'candidates', 'fill-base'].includes(action)) return fail(405, 'METHOD', '요청 방식을 확인해 주세요.');
     try {
       if (Number(request.headers.get('content-length') || 0) > MAX_UPLOAD + 400_000) throw new UserError('요청이 너무 큽니다.', 413);
       const input = request.method === 'GET' ? undefined : FORM_ACTIONS.has(action) ? await request.formData() : await request.json();
