@@ -131,3 +131,24 @@ test('work handlers enforce manage-only writes and report missing connection', a
   await assert.rejects(handleWork({ area: 'bids', method: 'POST', body: { action: 'collect' }, ctx: manager, deps: { env: {} } }), { status: 412 });
   await assert.rejects(handleWork({ area: 'documents', method: 'POST', body: { name: 'x', file_url: 'javascript:alert(1)' }, ctx: manager }), { status: 400 });
 });
+
+test('collectBids explains data.go.kr key errors instead of silently returning 0', async () => {
+  const xml = '<OpenAPI_ServiceResponse><cmmMsgHeader><errMsg>SERVICE ERROR</errMsg><returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg><returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>';
+  const xmlFetch = async () => ({ ok: true, status: 200, text: async () => xml });
+  const r1 = await collectBids({ key: 'K', keywords: ['행사'], excludes: [], fetchImpl: xmlFetch });
+  assert.equal(r1.fetched, 0);
+  assert.equal(r1.errors.length, 3);
+  assert.ok(r1.errors.every((e) => e.includes('인증키가 등록되지 않았습니다')));
+
+  const unauth = async () => ({ ok: false, status: 401, text: async () => 'Unauthorized' });
+  assert.ok((await collectBids({ key: 'K', keywords: ['행사'], excludes: [], fetchImpl: unauth })).errors[0].includes('인증키가 맞지 않습니다'));
+
+  const emptyOk = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ response: { header: { resultCode: '00' }, body: { totalCount: 0, items: '' } } }) });
+  const r3 = await collectBids({ key: 'K', keywords: ['행사'], excludes: [], fetchImpl: emptyOk });
+  assert.equal(r3.errors.length, 1);
+  assert.match(r3.errors[0], /0건입니다/);
+
+  const noData = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ response: { header: { resultCode: '03', resultMsg: 'NODATA_ERROR' } } }) });
+  const r4 = await collectBids({ key: 'K', keywords: ['행사'], excludes: [], fetchImpl: noData });
+  assert.equal(r4.errors.length, 1, 'NODATA is not an error per operation, only the overall 0건 warning');
+});

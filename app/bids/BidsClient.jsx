@@ -24,7 +24,8 @@ function List({ manage, open }) {
   const collect = () => w.run('나라장터에서 공고 수집 중 (최대 1분)', async () => {
     const r = await workApi('bids', { body: { action: 'collect', days: 7 } });
     await load(0, f);
-    w.setMessage({ text: `조회 ${r.fetched}건 · 키워드 일치 ${r.matched}건 저장${r.errors.length ? ` · 일부 실패: ${r.errors.join(' / ')}` : ''}` });
+    if (r.errors.length && !r.fetched) w.setMessage({ error: true, text: `수집하지 못했습니다. ${[...new Set(r.errors.map((e) => e.replace(/^(용역|물품|공사): /, '')))].join(' / ')}` });
+    else w.setMessage({ text: `조회 ${r.fetched}건 · 키워드 일치 ${r.matched}건 저장${r.errors.length ? ` · 일부 실패: ${r.errors.join(' / ')}` : ''}` });
   });
   const saveSettings = () => w.run('저장 중', async () => { await workApi('bids', { body: { action: 'settings', ...settings } }); }, '키워드를 저장했습니다. 다음 수집부터 적용됩니다.');
   const addManual = (e) => { e.preventDefault(); w.run('저장 중', async () => { await workApi('bids', { body: { action: 'add', ...manual } }); setManual(null); await load(0, f); }, '공고를 추가했습니다.'); };
