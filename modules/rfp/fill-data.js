@@ -148,6 +148,14 @@ export async function loadBaseData(db, { company = null } = {}) {
     chist = perfRows.filter(r => /^\d{4}$/.test(r['연도'])).map(r => ({ 연도: r['연도'], 분야: '', 내용: r['과업명'], 발주기관: r['발급기관'], 비고: '실적에서 만듦' }));
     derived.push('회사연혁');
   }
+  // 종업원수: 회사정보에 없으면 명부 재직자 수
+  if (!co.some(r => r['항목'] === '종업원수' && str(r['값'])) && roster.length) co = [...co.filter(r => r['항목'] !== '종업원수'), { 항목: '종업원수', 값: String(roster.length), 메모: '인력 명부 재직자 수' }];
+  // 명부로 만든 투입인력: 생년월일은 관리자만 읽을 수 있는 p2_people_private에서 보충(못 읽으면 비워 둠). 화면 채우기에만 쓰고 Claude에는 보내지 않는다.
+  if (derived.includes('투입인력') && people.rows.length) {
+    const { data: priv } = await db.from('p2_people_private').select('employee_id,birth_date').in('employee_id', people.rows.map(p => p.employee_id)).then(r => r, () => ({ data: null }));
+    const byName = new Map(people.rows.map(p => [p.name, p.employee_id])), birth = new Map((priv || []).map(r => [r.employee_id, r.birth_date]));
+    staff = staff.map(s => ({ ...s, 생년월일: ymd(birth.get(byName.get(s['성명'])) || '') }));
+  }
   if (derived.length) warn.push(`기준 데이터에 ${derived.join('·')}이(가) 없어 명부·실적으로 대신 채웠어요. 정확도를 높이려면 [기준 데이터]에서 ★과업 DB 엑셀을 올려 주세요.`);
   return { co, fin: rowsOf('재무현황'), staff, hist: rowsOf('인력이력'), chist, roster, perf: perfRows, info, derived, warn, canRead: Boolean(base.data && !base.error) };
 }
@@ -353,4 +361,39 @@ export async function aiFillChunk(data, req, { client, env = process.env } = {})
   (r.json.notes || []).forEach(n => { n = alias.show(n); if (n && !notes.includes(n)) notes.push(n); });
   if (r.stop === 'max_tokens') notes.push('내용이 길어 이 묶음은 일부만 채웠을 수 있어요.');
   return { adds, fills, notes, usage: r.usage, seconds: Math.round((Date.now() - started) / 1000) };
+}
+
+/* ───── 유사실적 고르기 (김신우: 실적은 제안요청서를 참고해 필요한 유사 실적으로 기재, 단순 키워드로 추가하지 않음) ───── */
+const PERF_RULES = [
+  '당신은 ㈜인트윈의 공공입찰 제안서 담당자입니다. 제안요청서의 「수행실적」 서식에 넣을 회사 실적을 고릅니다.',
+  '1. 먼저 제안요청서에서 유사실적(유사용역·동일용역·관련 실적)을 어떻게 정의하는지 찾습니다: 평가기준표의 수행실적 항목, "유사용역 범위", "~ 실적에 한함", 최근 N년, 금액 하한, 완료 여부, 발주처 유형 등.',
+  '2. 정의가 있으면 그 정의를 그대로 기준으로 삼고, 없으면 이번 과업의 핵심 업무(예: 축제·행사 대행 운영, 창업교육 운영, 홍보 콘텐츠 제작, 운영사무국)의 성격이 같은 사업만 유사실적으로 봅니다.',
+  '3. 과업명이나 개요에 같은 단어가 들어 있다는 것만으로 고르지 마세요. 실제로 수행한 일의 성격(무엇을 운영·제작·대행했는지)과 규모가 이번 과업과 맞아야 합니다. 예) "축제 행사대행"이면 축제·행사 기획운영 실적은 유사, 같은 지역명이 들어간 교육 사업은 유사 아님.',
+  '4. 실적증명 발급이 불가한 것, 조건(기간·금액·완료)에 안 맞는 것은 빼세요. 애매하면 빼고 notes에 적습니다.',
+  '5. 가장 유사한 것부터 최대 15건, 순번(id)으로 답합니다. 유사한 실적이 적으면 적은 대로 답하고 억지로 채우지 마세요.',
+  '출력: {"criteria":"제안요청서의 유사실적 기준 요약(근거 문구 포함, 한두 줄)","picks":[{"id":"순번","reason":"유사한 이유 한 줄"}],"notes":["확인할 점"]}',
+].join('\n');
+const PERF_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['criteria', 'picks', 'notes'],
+  properties: {
+    criteria: { type: 'string' },
+    picks: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'reason'], properties: { id: { type: 'string' }, reason: { type: 'string' } } } },
+    notes: { type: 'array', items: { type: 'string' } },
+  },
+};
+
+export async function aiPickPerf(data, req, { client, env = process.env } = {}) {
+  if (!client && !fillAiEnabled(env)) throw new Error('Claude API 키가 설정되지 않았어요.');
+  const perf = (data.perf || []).filter(r => r['과업명'] && !/발급\s*불가/.test(r['실적증명 발급 상태'] || ''));
+  if (!perf.length) return { criteria: '', picks: [], notes: ['실적이 없어요.'], usage: null };
+  const started = Date.now(), alias = makeAlias(data);
+  const list = ['순번 | 연도 | 과업명 | 용역개요 | 발주기관 | 금액(원) | 계약기간'];
+  perf.forEach(r => list.push([r['순번'], r['연도'], r['과업명'], str(r['용역 개요']).replace(/\s+/g, ' ').slice(0, 120), r['발급기관'], r['금액'], r['계약기간'] || r['계약일자']].map(cell).join(' | ')));
+  const user = alias.hide(`${ctxText(req)}\n\n[회사 실적 목록 · ${perf.length}건]\n${list.join('\n')}\n\n이번 제안요청서 기준으로 유사실적을 골라 JSON만 출력하세요.`);
+  const r = await callClaude({ system: [{ type: 'text', text: PERF_RULES }], user, schema: PERF_SCHEMA, maxTokens: 8000, client, env });
+  const ids = new Set(perf.map(x => String(x['순번'])));
+  const seen = new Set();
+  const picks = (r.json.picks || []).map(p => ({ id: String(p.id).trim(), reason: alias.show(p.reason) })).filter(p => ids.has(p.id) && !seen.has(p.id) && seen.add(p.id)).slice(0, 15);
+  const title = new Map(perf.map(x => [String(x['순번']), x['과업명']]));
+  return { criteria: alias.show(r.json.criteria), picks: picks.map(p => ({ ...p, title: title.get(p.id) })), notes: (r.json.notes || []).map(n => alias.show(n)).filter(Boolean), usage: r.usage, seconds: Math.round((Date.now() - started) / 1000) };
 }

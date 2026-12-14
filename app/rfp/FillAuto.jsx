@@ -13,7 +13,7 @@ import { SampleBar } from './PlanTab';
 import { useSaver, WorkBar } from './Works';
 
 const today = () => { const d = new Date(Date.now() + 9 * 3600e3); return d.toISOString().slice(0, 10); };
-const STEPS = [['read', '문서 읽기'], ['rule', '회사정보 · 재무 · 작성일자'], ['team', '투입팀 구성'], ['data', '기준 데이터 (인력 · 이력 · 실적 · 연혁 · 조직도)'], ['ai', 'AI 채우기 (남은 빈칸)'], ['save', '한글파일 저장']];
+const STEPS = [['read', '문서 읽기'], ['rule', '회사정보 · 재무 · 작성일자'], ['team', '투입팀 구성'], ['perf', '유사실적 고르기 (제안요청서 기준)'], ['data', '기준 데이터 (인력 · 이력 · 실적 · 연혁 · 조직도)'], ['ai', 'AI 채우기 (남은 빈칸)'], ['save', '한글파일 저장']];
 const ICON = { run: '⏳', done: '✓', err: '⚠', skip: '–' };
 
 async function api(action, body) {
@@ -26,6 +26,23 @@ async function api(action, body) {
 const coMap = rows => Object.fromEntries((rows || []).map(r => [String(r['항목'] || '').trim(), String(r['값'] || '').trim()]));
 const titleOf = name => String(name || '').replace(/\.(hwpx?|pdf)$/i, '').replace(/\s*\(\d+\)$/, '').replace(/([_\s-]*(변환|최종|수정|작성|인트윈작성|v\d+))+$/i, '').replace(/^\d{6,}-/, '').replace(/제안\s*요청서[=_\s]*/g, '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
 
+/** 표 안 글자까지 포함한 문서 전체 줄(평가기준표는 대개 표 안에 있다). */
+function allLines(st) {
+  const out = [];
+  for (const sec of st.secs) for (const p of sec.root.getElementsByTagNameNS('*', 'p')) {
+    const t = [...p.getElementsByTagNameNS('*', 't')].filter(t => { let n = t.parentNode; while (n && n.localName !== 'p') n = n.parentNode; return n === p; }).map(t => t.textContent).join('').trim();
+    if (t) out.push(t);
+  }
+  return out;
+}
+/** 유사실적 판단용 문맥: 실적·유사·평가 관련 줄 앞뒤 + 과업 개요 앞부분. */
+function perfContext(st, ctxText, bodyHead) {
+  const lines = allLines(st), keep = new Set();
+  lines.forEach((l, i) => { if (/실적|유사|동일|동종|평가|배점|최근\s*\d+\s*년|억\s*원|용역\s*범위/.test(l)) for (let k = i - 2; k <= i + 3; k++) if (k >= 0 && k < lines.length) keep.add(k); });
+  let picked = '', last = -2;
+  [...keep].sort((a, b) => a - b).forEach(i => { if (picked.length < 9000) { picked += (i !== last + 1 ? '\n…\n' : '\n') + lines[i].slice(0, 300); last = i; } });
+  return (ctxText ? '[과업지시서 앞부분]\n' + ctxText.slice(0, 3000) + '\n\n' : '') + '[제안요청서 앞부분]\n' + bodyHead.slice(0, 3500) + '\n\n[제안요청서 중 실적·평가 관련 부분]' + picked;
+}
 /** 여러 개를 동시에 최대 n개씩 */
 async function pool(items, n, fn) {
   const out = new Array(items.length); let i = 0;
@@ -92,7 +109,7 @@ export function FillAuto({ canManage, handoff, onContinue }) {
   async function run() {
     if (!file || !base || base.error) return;
     setRunning(true); setError(''); setJob(null); setSteps({});
-    const J = { rule: [], data: [], ai: [], missing: [], notes: [], team: null, usage: null };
+    const J = { rule: [], data: [], ai: [], missing: [], notes: [], team: null, usage: null, perf: null };
     const meta = { 과업명: task.trim(), 발주기관: org.trim(), 공고번호: no.trim(), 작성일자: date };
     let cur = 'read';
     try {
@@ -133,10 +150,26 @@ export function FillAuto({ canManage, handoff, onContinue }) {
         } catch (e) { rule(`AI 팀 구성이 실패해 기준 데이터로 골랐어요 (${e.message})`); }
       }
 
+      cur = 'perf';
+      let perfPick = null;
+      if (!base.perf.length) step('perf', 'skip', '실적 없음');
+      else if (!aiOn) { step('perf', 'skip', 'AI를 꺼서 키워드 기준으로 고름 — 결과를 꼭 확인하세요'); J.notes.push('유사실적 판단(AI)을 끄고 작성해 실적은 키워드 기준으로 골랐어요. 제안요청서의 유사용역 기준에 맞는지 확인해 주세요.'); }
+      else {
+        step('perf', 'run', `실적 ${base.perf.length}건 중 제안요청서의 유사용역 기준에 맞는 것 고르는 중 (AI)`);
+        try {
+          const pp = await api('fill-perf', { meta, context: perfContext(st, ctxText, FILL.bodyText(st, 4000)) });
+          perfPick = pp.picks.map(p => p.id); J.perf = pp;
+          J.notes.push(...(pp.notes || []));
+          if (pp.usage) { J.usage = J.usage || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }; for (const k of Object.keys(J.usage)) J.usage[k] += pp.usage[k] || 0; }
+          step('perf', 'done', `${pp.picks.length}건 선택 · 기준: ${pp.criteria || '-'}`);
+          if (!perfPick.length) { perfPick = ['__none__']; J.notes.push('제안요청서 기준에 맞는 유사실적을 찾지 못해 수행실적 표를 비웠어요. 실적 목록을 확인해 직접 넣어 주세요.'); }
+        } catch (e) { step('perf', 'err', `${e.message} — 키워드 기준으로 고름`); J.notes.push(`유사실적 판단이 실패해 실적은 키워드 기준으로 골랐어요 (${e.message}). 꼭 확인해 주세요.`); }
+      }
+
       cur = 'data'; step('data', 'run', '참여인력 · 이력 · 실적 · 연혁 · 조직도 채우는 중');
       const n = J.team ? 1 + (J.team.members || []).length : 0, cl = FILL.cloneForms(st, n);
       if (cl.added) J.data.push({ ctx: '참여인력 이력 서식', field: '서식 복사', value: `${cl.added}장 추가 (총 ${n}명분)`, how: '기준 데이터 · 투입팀 인원만큼' });
-      const data = { team: J.team, staff, hist: base.hist, chist: base.chist, perf: base.perf, roster: base.roster, co, date, title, text, weights };
+      const data = { team: J.team, staff, hist: base.hist, chist: base.chist, perf: base.perf, roster: base.roster, co, date, title, text, weights, perfPick };
       const df = FILL.dataFill(st, data), tf = FILL.textFill(st, data);
       J.data.push(...df.report, ...tf.report); J.notes.push(...df.notes);
       if (!base.perf.length) J.notes.push('실적이 없어 실적 표는 채우지 못했어요.');
@@ -237,6 +270,9 @@ export function FillAuto({ canManage, handoff, onContinue }) {
       {job.team?.pm && <><h3>투입팀</h3><table className="rfp-table"><thead><tr><th>이름</th><th>역할</th><th>담당업무</th><th>참여율</th><th>고른 이유</th></tr></thead><tbody>
         {[{ ...job.team.pm, pm: true }, ...(job.team.members || [])].map((x, i) => <tr key={i}><td>{x.name}{x.pm ? ' (PM)' : ''}</td><td>{x.role}</td><td>{x.duty}</td><td>{x.rate}</td><td className="muted">{x.reason}</td></tr>)}
       </tbody></table></>}
+      {job.perf && <><h3>유사실적 (제안요청서 기준)</h3><p className="muted">기준: {job.perf.criteria || '-'}</p>
+        <table className="rfp-table"><thead><tr><th>과업명</th><th>유사한 이유</th></tr></thead><tbody>{job.perf.picks.map(p => <tr key={p.id}><td>{p.title}</td><td className="muted">{p.reason}</td></tr>)}</tbody></table>
+        <p className="muted">서식의 조건(최근 N년·금액·완료)에 맞지 않는 것은 표에서 빠질 수 있어요.</p></>}
       {job.notes.length > 0 && <><h3>확인할 사항</h3><ul>{[...new Set(job.notes)].filter(Boolean).map((t, i) => <li key={i}>{t}</li>)}</ul></>}
       {job.missing.length > 0 && <><h3>값이 없어 비워 둔 칸</h3><ul>{job.missing.map((m, i) => <li key={i}>{m.ctx ? `${m.ctx} · ` : ''}{m.field || m.label || ''} — {m.why || m.reason || ''}</li>)}</ul></>}
       <Report title="회사정보 · 재무 · 작성일자 (규칙)" list={job.rule} />

@@ -101,7 +101,7 @@ export async function rfpRecords(db, action, input) {
     return { person: data };
   }
   if (action === 'fill-import') return { db };
-  if (['fill-base', 'fill-plan', 'fill-ai'].includes(action)) {
+  if (['fill-base', 'fill-plan', 'fill-perf', 'fill-ai'].includes(action)) {
     const company = await readCompany(db).catch(() => null);
     return { base: await loadBaseData(db, { company }) };
   }

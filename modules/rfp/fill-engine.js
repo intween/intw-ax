@@ -990,9 +990,14 @@ export const FILL = (function () {
             return true;
           }).map(function (x) { return { x: x, s: textScore(w, x['과업명'] + ' ' + x['용역 개요']).s }; })
             .sort(function (a, b) { return b.s - a.s || (+b.x['연도'] || 0) - (+a.x['연도'] || 0); });
+          // [INTLAS] 유사실적: 제안요청서의 유사용역 기준으로 AI가 고른 실적(d.perfPick, 순번 목록)만, 고른 순서대로.
+          // 키워드 점수로 빈 행을 채우지 않는다(김신우: "단순 키워드로 추가하지 않음").
+          var picked = Array.isArray(d.perfPick) && d.perfPick.length ? d.perfPick.map(String) : null;
+          if (picked) pool = pool.filter(function (y) { return picked.indexOf(String(y.x['순번'])) > -1; })
+            .sort(function (a, b) { return picked.indexOf(String(a.x['순번'])) - picked.indexOf(String(b.x['순번'])); });
           var seenN = {}; pool = pool.filter(function (y) { if (seenN[y.x['과업명']]) return false; seenN[y.x['과업명']] = 1; return true; });
           var freeP = dataRows(g, h).filter(function (x) { return x.blanks; }).length;
-          var wantP = Math.min(pool.length, freeP >= 3 ? freeP : 5);
+          var wantP = Math.min(pool.length, picked ? Math.max(freeP, pool.length) : (freeP >= 3 ? freeP : 5));
           grow(sec, tbl, g, h, wantP, '수행실적');
           g = grid(tbl);
           var chosen = pool.slice(0, wantP).map(function (y) { return y.x; }).sort(function (a, b) { return (+b['연도'] || 0) - (+a['연도'] || 0); });
@@ -1022,7 +1027,8 @@ export const FILL = (function () {
           g.cells.forEach(function (c) { if (c.r > h.r && /^_*건$/.test(String(c.text).replace(/[\s_]/g, '')) && chosen.length) { if (overwrite(sec, c.tc, chosen.length + ' 건')) report.push({ ctx: ctx, field: '실적 · 누계', value: chosen.length + ' 건', how: '기준 데이터 · 수행실적' }); } });
           if (has('joint') && chosen.some(function (x) { var a = perfAmt(x['금액']); return a.share && a.total && a.share < a.total; })) notes.push('공동수행 실적은 지분율만 넣었어요 — 함께 수행한 회사 상호를 「공동프로젝트」 칸에 직접 적어 주세요.');
           if (minAmt || mustDone) notes.push('수행실적은 ' + [minAmt ? (minAmt / 1e8) + '억원 이상' : '', mustDone ? '완료된 사업' : '', yrs ? '최근 ' + yrs + '년' : ''].filter(String).join(' · ') + ' 조건으로 ' + chosen.length + '건 골랐어요.');
-          if (pool.length > wantP) notes.push('수행실적 표에 관련 높은 순으로 ' + wantP + '건 넣었어요 (후보 ' + pool.length + '건' + (yrs ? ', 최근 ' + yrs + '년 조건 적용' : '') + ').');
+          if (picked) notes.push('수행실적 표에 제안요청서의 유사용역 기준에 맞는 실적 ' + chosen.length + '건만 넣었어요' + (yrs ? ' (최근 ' + yrs + '년 조건 적용)' : '') + ' — 키워드만 겹치는 실적은 넣지 않았어요.');
+          else if (pool.length > wantP) notes.push('수행실적 표에 관련 높은 순으로 ' + wantP + '건 넣었어요 (후보 ' + pool.length + '건' + (yrs ? ', 최근 ' + yrs + '년 조건 적용' : '') + ') — 유사실적 판단(AI)을 쓰지 않아 키워드 기준으로 골랐으니 꼭 확인해 주세요.');
           return;
         }
 

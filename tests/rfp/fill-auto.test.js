@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aiFillChunk, aiPlanTeam, cleanRows, companyBlock, makeAlias } from '../../modules/rfp/fill-data.js';
+import { aiFillChunk, aiPickPerf, aiPlanTeam, cleanRows, companyBlock, makeAlias } from '../../modules/rfp/fill-data.js';
 
 const data = {
   co: [{ 항목: '상호', 값: '주식회사 테스트' }, { 항목: '대표자', 값: '최대표' }],
@@ -50,4 +50,14 @@ test('AI 팀 구성: 풀에 없는 사람 제외, 지정 PM 강제', async () =>
   assert.equal(r.team.pm.name, '김민수');
   assert.deepEqual(r.team.members.map(x => x.name), ['김민', '박하나']);
   assert.ok(r.notes.some(n => /S99/.test(n)) && r.notes.some(n => /5명 이상/.test(n)));
+});
+
+test('유사실적: 목록에 있는 순번만, 중복 없이, 이름은 가려서 보냄', async () => {
+  const seen = [];
+  const d = { ...data, perf: [{ 순번: '1', 과업명: '2025 축제 행사대행', '용역 개요': '김민수 담당' }, { 순번: '2', 과업명: '2024 창업교육' }, { 순번: '3', 과업명: '불가 건', '실적증명 발급 상태': '발급불가' }] };
+  const client = fakeClient({ criteria: '축제·행사 대행 실적', picks: [{ id: '1', reason: '축제 대행' }, { id: '1', reason: '중복' }, { id: '3', reason: '불가' }, { id: '9', reason: '없음' }], notes: [] }, seen);
+  const r = await aiPickPerf(d, { meta: { 과업명: '축제' }, context: '유사용역: 축제 행사대행' }, { client });
+  assert.deepEqual(r.picks.map(p => p.id), ['1']);
+  assert.equal(r.picks[0].title, '2025 축제 행사대행');
+  assert.doesNotMatch(JSON.stringify(seen[0]), /김민수|불가 건/);
 });

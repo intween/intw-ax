@@ -13,7 +13,7 @@ import { buildCandidates, explain, parseEvaluation, sanitizeCriteria, scoreSelec
 import { buildPerson, renderCertificate } from './certificate.js';
 import { evaluateDocuments } from './documents.js';
 import { applyPlan, chunkUnits, outlineOf, planUnits } from '../plan/doc.js';
-import { aiFillChunk, aiPlanTeam, fillAiEnabled, FILL_MODEL, readBaseWorkbook, saveBaseData } from './fill-data.js';
+import { aiFillChunk, aiPickPerf, aiPlanTeam, fillAiEnabled, FILL_MODEL, readBaseWorkbook, saveBaseData } from './fill-data.js';
 import { PLAN_MODES, PLAN_RFP_CHARS, writePlanChunk } from '../plan/ai.js';
 
 export const MAX_UPLOAD = 4 * 1024 * 1024; // Vercel 함수 요청 본문 한도(4.5MB) 안쪽
@@ -218,6 +218,10 @@ export const actions = {
   async 'fill-plan'(body, { base }) {
     if (!body || typeof body !== 'object') throw new UserError('요청이 올바르지 않아요.');
     try { return await aiPlanTeam(base, body); } catch (e) { throw new UserError(`AI 팀 구성 실패: ${String(e.message || '').slice(0, 120)}`, 502); }
+  },
+  async 'fill-perf'(body, { base }) {
+    if (!body || typeof body !== 'object') throw new UserError('요청이 올바르지 않아요.');
+    try { return await aiPickPerf(base, body); } catch (e) { throw new UserError(`유사실적 고르기 실패: ${String(e.message || '').slice(0, 120)}`, 502); }
   },
   async 'fill-ai'(body, { base }) {
     if (!body || typeof body !== 'object') throw new UserError('요청이 올바르지 않아요.');
