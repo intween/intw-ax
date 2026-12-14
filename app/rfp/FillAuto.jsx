@@ -24,7 +24,7 @@ async function api(action, body) {
   return data;
 }
 const coMap = rows => Object.fromEntries((rows || []).map(r => [String(r['항목'] || '').trim(), String(r['값'] || '').trim()]));
-const titleOf = name => String(name || '').replace(/\.(hwpx?|pdf)$/i, '').replace(/_변환$/, '').replace(/^\d{6,}-/, '').replace(/제안\s*요청서[=_\s]*/g, '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+const titleOf = name => String(name || '').replace(/\.(hwpx?|pdf)$/i, '').replace(/\s*\(\d+\)$/, '').replace(/([_\s-]*(변환|최종|수정|작성|인트윈작성|v\d+))+$/i, '').replace(/^\d{6,}-/, '').replace(/제안\s*요청서[=_\s]*/g, '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** 여러 개를 동시에 최대 n개씩 */
 async function pool(items, n, fn) {
