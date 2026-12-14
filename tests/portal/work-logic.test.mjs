@@ -152,3 +152,22 @@ test('collectBids explains data.go.kr key errors instead of silently returning 0
   const r4 = await collectBids({ key: 'K', keywords: ['행사'], excludes: [], fetchImpl: noData });
   assert.equal(r4.errors.length, 1, 'NODATA is not an error per operation, only the overall 0건 warning');
 });
+
+test('collectBids splits long periods into short windows and reports the current service error', async () => {
+  const ranges = [];
+  const fetchImpl = async (url) => {
+    const q = new URL(url).searchParams; ranges.push([q.get('inqryBgnDt'), q.get('inqryEndDt')]);
+    if (url.includes('/ad/')) return { ok: true, status: 200, text: async () => JSON.stringify({ response: { header: { resultCode: '00' }, body: { totalCount: 0, items: [] } } }) };
+    throw new Error('old base should not be called');
+  };
+  await collectBids({ key: 'K', keywords: ['행사'], excludes: [], lookbackDays: 7, now: new Date('2026-12-14T03:00Z'), fetchImpl });
+  const svc = ranges.length / 3;
+  assert.equal(svc, 4, '7 days → 2-day windows');
+  const dfmt = (s) => new Date(`${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}T${s.slice(8, 10)}:${s.slice(10, 12)}Z`).getTime();
+  assert.ok(ranges.every(([a, b]) => dfmt(b) - dfmt(a) <= 2 * 86400_000));
+
+  const err = (msg) => ({ ok: true, status: 200, text: async () => JSON.stringify({ OpenAPI_ServiceResponse: { cmmMsgHeader: { returnAuthMsg: msg } } }) });
+  const mixed = async (url) => (url.includes('/ad/') ? err('SERVICE_KEY_IS_NOT_REGISTERED_ERROR') : err('NO_OPENAPI_SERVICE_ERROR'));
+  const r = await collectBids({ key: 'K', keywords: ['행사'], excludes: [], fetchImpl: mixed });
+  assert.ok(r.errors.every((e) => e.includes('인증키가 등록되지 않았습니다')), 'first (current) base error wins');
+});
