@@ -215,6 +215,17 @@ export const FILL = (function () {
     return w / (Math.max(600, h * 0.6));
   }
   /** 칸에 들어갈 만한 글자 수 (최소 글자 크기 기준, 칸 높이까지 고려해 넉넉히) */
+  /** 줄 높이가 정해진 칸(참여인력 총괄표 등)에 긴 값: 칸 높이(최소 2줄) 안에 들어갈 만큼만 쉼표 · 가운뎃점 단위로 앞에서부터 남김 */
+  function shortTo(v, tc) {
+    v = String(v || ''); if (!tc) return v;
+    var sz = kids(tc, 'cellSz')[0], h = Math.max(600, (CHAR_H[charPrOf(tc)] || 1000) * 0.6);
+    var lines = sz ? ((+sz.getAttribute('height') || 0) - 282) / (h * 1.6) : 1;
+    var room = Math.floor(cellCap(tc) * Math.max(2, lines));
+    if (v.length <= room) return v;
+    var ps = v.split(/\s*[,，·ㆍ\/]\s*|\n/).map(function (x) { return x.trim(); }).filter(String), out = '';
+    ps.some(function (x) { var nx = out ? out + ', ' + x : x; if (nx.length > room) return true; out = nx; return false; });
+    return out || ps[0] || v;
+  }
   function cellRoom(tc) {
     var sz = kids(tc, 'cellSz')[0], h = Math.max(600, (CHAR_H[charPrOf(tc)] || 1000) * 0.6);
     var lines = sz ? ((+sz.getAttribute('height') || 0) - 282) / (h * 1.6) : 1;
@@ -1020,7 +1031,8 @@ export const FILL = (function () {
             else if (!label && !t.pm && lastLabel && roleCol) put(sec, tbl, row.r, roleCol.c, firstLine(lastLabel), t.x.name + ' · ' + firstLine(roleCol.text).trim(), '기준 데이터 · 참여인력');
             h.cols.forEach(function (col) {
               if (col.kind === 'no') return put(sec, tbl, row.r, col.c, String(seq), '순번', '기준 데이터 · 참여인력');
-              put(sec, tbl, row.r, col.c, personVal(t, col.kind, col.text), t.x.name + ' · ' + firstLine(col.text).trim(), '기준 데이터 · 참여인력');
+              var pc = g.at(row.r, col.c), pv = personVal(t, col.kind, col.text);
+              put(sec, tbl, row.r, col.c, col.kind === 'name' ? pv : shortTo(pv, pc && pc.tc), t.x.name + ' · ' + firstLine(col.text).trim(), '기준 데이터 · 참여인력');
             });
           });
           return;
