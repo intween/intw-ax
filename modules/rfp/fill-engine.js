@@ -1086,10 +1086,16 @@ export const FILL = (function () {
           var pinfo = staffBy(curPerson.x.name), ps0 = pinfo.s, pr0 = pinfo.r;
           var school = String(ps0['최종학교'] || pr0['최종학력-학교'] || '').trim(), major = String(ps0['전공'] || pr0['최종학력-전공'] || '').trim();
           var grad = String(ps0['졸업년월'] || pr0['최종학력-졸업년월'] || '').trim();
-          g.cells.forEach(function (c) {   // 칸 안에 항목 이름이 인쇄된 학력 칸: '○○ 학교 ○○ 전공' · '졸업일자 :'
+          // 칸 안에 항목 이름이 인쇄된 학력 칸: '○○ 학교 ○○ 전공' · '○○대학교 ○○전공(졸업연월)' / '○○대학원 ○○전공( )' · '졸업일자 :'
+          var eduCells = g.cells.filter(function (c) { return /^(대학교|대학원|학교)전공(\(\))?$/.test(String(c.text || '').replace(/\s+/g, '')); });
+          var grad2 = /대학원/.test(school) || /석사|박사/.test(String(ps0['최종학위/자격'] || pr0['최종학력-학위'] || ''));
+          var eduTo = eduCells.filter(function (c) { return /^대학원/.test(String(c.text).replace(/\s+/g, '')); })[0];
+          eduTo = grad2 && eduTo ? eduTo : (eduCells.filter(function (c) { return !/^대학원/.test(String(c.text).replace(/\s+/g, '')); })[0] || eduTo);
+          g.cells.forEach(function (c) {
             var tn = String(c.text || '').replace(/\s+/g, '');
-            if (/^학교전공$/.test(tn) && (school || major)) {
-              var sv = (school ? (/학교$|대학$|대학원$|원$/.test(school) ? school : school + ' 학교') : '') + (major ? '   ' + major + (/전공$/.test(major) ? '' : ' 전공') : '');
+            if (c === eduTo && (school || major)) {
+              var sv = (school ? (/학교$|대학$|대학원$|원$/.test(school) ? school : school + ' 학교') : '') + (major ? '   ' + major + (/전공$/.test(major) ? '' : ' 전공') : '')
+                + (/\(\)$/.test(tn) && grad ? ' (' + dot(grad) + ')' : '');
               if (overwrite(sec, c.tc, sv.trim())) report.push({ ctx: ctx, field: curPerson.x.name + ' · 학력', value: sv.trim(), how: '기준 데이터 · 투입인력' });
             } else if (/^졸업(일자|년월|연월|년도|일)?[:：]?$/.test(tn) && grad) {
               var gv = String(c.text).replace(/\s+$/, '').replace(/[:：]?$/, function (m) { return (m || ' :') + ' '; }) + dot(grad);
