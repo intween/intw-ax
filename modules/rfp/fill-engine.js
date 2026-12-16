@@ -177,6 +177,15 @@ export const FILL = (function () {
     return true;
   }
   function hasTable(tc) { return desc(tc, 'tbl').length > 0; }
+  /** 칸 한 줄에 들어가는 한글 글자 수 (글자 크기를 최소로 줄였을 때). 조직도 상자 사이 간격 칸처럼 좁은 칸을 알아봄 */
+  var CHAR_H = {};
+  function cellCap(tc) {
+    var sz = kids(tc, 'cellSz')[0], cm = kids(tc, 'cellMargin')[0]; if (!sz) return 99;
+    var w = (+sz.getAttribute('width') || 0) - (cm ? (+cm.getAttribute('left') || 0) + (+cm.getAttribute('right') || 0) : 282);
+    var h = CHAR_H[charPrOf(tc)] || 1000;
+    return w / (Math.max(600, h * 0.6));
+  }
+  function isNarrow(tc) { return cellCap(tc) < 4; }
   function ownerTbl(n, root) { n = n.parentNode; while (n && n !== root) { if (n.localName === 'tbl') return n; n = n.parentNode; } return null; }
 
   /* ───── 1. 열기 ───── */
@@ -189,11 +198,13 @@ export const FILL = (function () {
       .sort(function (a, b) { return parseInt(a.match(/(\d+)\.xml/)[1]) - parseInt(b.match(/(\d+)\.xml/)[1]); });
     if (!paths.length) throw new Error('한글 문서 본문을 찾지 못했어요. 파일이 손상되었을 수 있어요.');
     var st = { zip: zip, secs: [], tables: {} };
-    BULLET_PR = {};
+    BULLET_PR = {}; CHAR_H = {};
     var hf = zip['Contents/header.xml'];
     if (hf) {
       var hx = strFromU8(hf), re = /<hh:paraPr\b[^>]*\bid="(\d+)"[\s\S]*?<\/hh:paraPr>/g, mm;
       while ((mm = re.exec(hx))) if (/<hh:heading[^>]*type="(BULLET|NUMBER)"/.test(mm[0])) BULLET_PR[mm[1]] = 1;
+      CHAR_H = {}; re = /<hh:charPr\b[^>]*\bid="(\d+)"[^>]*\bheight="(\d+)"/g;
+      while ((mm = re.exec(hx))) CHAR_H[mm[1]] = +mm[2];
     }
     for (var i = 0; i < paths.length; i++) {
       var raw = strFromU8(zip[paths[i]]);
@@ -439,7 +450,7 @@ export const FILL = (function () {
     st.secs.forEach(function (sec, si) {
       desc(sec.root, 'tbl').forEach(function (tbl, ti) {
         var g = grid(tbl), id = 's' + si + 't' + ti;
-        var blank = g.cells.filter(function (c) { return isBlank(c.text) && !hasTable(c.tc); });
+        var blank = g.cells.filter(function (c) { return isBlank(c.text) && !hasTable(c.tc) && !isNarrow(c.tc); });
         var filled = g.cells.filter(function (c) { return !isBlank(c.text); });
         if (!blank.length || !filled.length) return;           // 빈칸이 없거나, 글자가 하나도 없는 표(장식용)는 건너뜀
         st.tables[id] = { sec: sec, tbl: tbl };
@@ -469,7 +480,7 @@ export const FILL = (function () {
         if (after.length) lines.push('표 아래 유의사항(반드시 따를 것): ' + after.join(' / '));
         Object.keys(rows).map(Number).sort(function (a, b) { return a - b; }).slice(0, 80).forEach(function (r) {
           lines.push('r' + r + ': ' + rows[r].sort(function (a, b) { return a.c - b.c; }).map(function (c) {
-            var t = hasTable(c.tc) ? '[표 안의 표]' : isBlank(c.text) ? '__' : '"' + c.text.replace(/\s+/g, ' ').trim().slice(0, 140) + '"';
+            var t = hasTable(c.tc) ? '[표 안의 표]' : isBlank(c.text) ? (isNarrow(c.tc) ? '[좁은 칸·쓰지 말 것]' : '__') : '"' + c.text.replace(/\s+/g, ' ').trim().slice(0, 140) + '"';
             return 'c' + c.c + (c.cs > 1 ? '(' + c.cs + '칸)' : '') + (c.rs > 1 ? '(' + c.rs + '줄)' : '') + '=' + t;
           }).join(' | '));
         });
@@ -501,6 +512,19 @@ export const FILL = (function () {
     trs.forEach(function (tr) { kids(tr, 'tc').forEach(function (tc) { var a = kids(tc, 'cellAddr')[0]; if (a && +a.getAttribute('rowAddr') === after) tpl = tr; }); });
     if (!tpl) return false;
     trs.forEach(function (tr) { kids(tr, 'tc').forEach(function (tc) { var a = kids(tc, 'cellAddr')[0]; if (a && +a.getAttribute('rowAddr') > after) a.setAttribute('rowAddr', +a.getAttribute('rowAddr') + n); }); });
+    // 원래 행 높이: 큰 빈 행 하나(예: 경력사항 11cm)를 n번 그대로 복사하면 표가 몇 배로 커져 쪽이 밀린다.
+    // → 원래 행 높이를 새 행들이 나눠 갖게 함 (한 줄 높이보다 낮게는 안 함). 표 전체 높이는 원래와 같게 유지.
+    var tplH = 0, maxCh = 1000;
+    kids(tpl, 'tc').forEach(function (tc) {
+      var sp = kids(tc, 'cellSpan')[0], sz = kids(tc, 'cellSz')[0];
+      if (sz && (!sp || +sp.getAttribute('rowSpan') === 1)) tplH = Math.max(tplH, +sz.getAttribute('height') || 0);
+      maxCh = Math.max(maxCh, CHAR_H[charPrOf(tc)] || 0);
+    });
+    var minH = Math.round(maxCh * 1.6) + 600, per = Math.max(minH, Math.floor(tplH / (n + 1)));
+    if (tplH > per) kids(tpl, 'tc').forEach(function (tc) {
+      var sp = kids(tc, 'cellSpan')[0], sz = kids(tc, 'cellSz')[0];
+      if (sz && (!sp || +sp.getAttribute('rowSpan') === 1)) sz.setAttribute('height', per);
+    });
     var prev = tpl, h = 0;
     for (var k = 1; k <= n; k++) {
       var tr = tpl.cloneNode(true);
@@ -517,7 +541,7 @@ export const FILL = (function () {
     }
     cover.forEach(function (c) { var sp = kids(c.tc, 'cellSpan')[0]; if (sp) sp.setAttribute('rowSpan', c.rs + n); });
     tbl.setAttribute('rowCnt', (+tbl.getAttribute('rowCnt') || trs.length) + n);
-    var tsz = kids(tbl, 'sz')[0]; if (tsz && h) tsz.setAttribute('height', (+tsz.getAttribute('height') || 0) + h * n);
+    var tsz = kids(tbl, 'sz')[0]; if (tsz && h) tsz.setAttribute('height', (+tsz.getAttribute('height') || 0) + h * (n + 1) - tplH);
     return true;
   }
   function applyFills(st, fills, adds) {
@@ -532,6 +556,7 @@ export const FILL = (function () {
       var T = st.tables[f.t]; if (!T) { skipped++; return; }
       var g = grid(T.tbl), c = g.at(f.r, f.c);
       if (!c || c.r !== f.r || c.c !== f.c || !isBlank(cellText(c.tc)) || hasTable(c.tc)) { skipped++; return; }
+      if (isNarrow(c.tc) && String(f.v).replace(/\s/g, '').length > 2) { skipped++; return; }   // 좁은 칸(상자 사이 간격 등)에 긴 글을 넣으면 칸이 세로로 늘어나 표가 깨짐
       var head = g.at(0, c.c), rowLab = g.at(c.r, 0);
       var name = [rowLab && rowLab !== c ? firstLine(rowLab.text) : '', head && head !== c && head !== rowLab ? firstLine(head.text) : ''].filter(String).join(' / ').slice(0, 40);
       if (setCellLines(T.sec.doc, c.tc, f.v, charPrOf(c.tc))) {
@@ -1231,7 +1256,122 @@ export const FILL = (function () {
   }
 
   /* ───── 5. 저장 ───── */
+  /* ───── 칸 맞춤: 채운 글이 칸보다 길면 글자 크기를 줄여 원래 표 높이 안에 들어가게 함 ─────
+     칸이 늘어나면 표가 한 쪽을 넘어 다음 쪽으로 통째로 밀리고 서식 제목만 빈 쪽에 남는다(레이아웃 깨짐).
+     채운 칸은 줄 배치 정보(linesegarray)가 지워져 있으므로 그것으로 알아본다. 원래 칸은 건드리지 않는다. */
+  var FIT_MIN = 0.6, FIT_MIN_HEIGHT = 600; // 최소 60% · 6pt
+  function charW(ch) {
+    var c = ch.charCodeAt(0);
+    if (ch === ' ' || ch === '\t') return 0.32;
+    if (c < 0x80) return /[0-9]/.test(ch) ? 0.55 : /[A-Z]/.test(ch) ? 0.66 : /[a-z]/.test(ch) ? 0.52 : 0.36;
+    if (c >= 0x2010 && c <= 0x206f) return 0.5; // 문장부호
+    return 1;
+  }
+  /** 문단 하나가 폭(width, 글자높이 단위)에서 몇 줄이 되는지 (어절 단위 줄바꿈) */
+  function linesOf(text, width) {
+    if (!text) return 1;
+    var lines = 1, x = 0;
+    String(text).split(/( )/).forEach(function (w) {
+      if (!w) return;
+      var ww = 0; for (var i = 0; i < w.length; i++) ww += charW(w[i]);
+      if (w === ' ') { if (x > 0) x += ww; return; }
+      if (x > 0 && x + ww > width) { lines++; x = 0; }
+      while (ww > width) { lines++; ww -= width; } // 한 어절이 한 줄보다 길면 글자 단위로 끊김
+      x += ww;
+    });
+    return lines;
+  }
+  function fitCells(st) {
+    var hpath = 'Contents/header.xml'; if (!st.zip[hpath]) return 0;
+    var hx = strFromU8(st.zip[hpath]);
+    var cps = {}, maxId = -1, re = /<hh:charPr\b[^>]*\bid="(\d+)"[\s\S]*?<\/hh:charPr>/g, m;
+    while ((m = re.exec(hx))) {
+      var x = m[0], ratio = +((x.match(/<hh:ratio\b[^>]*\bhangul="(\d+)"/) || [])[1] || 100), sp = +((x.match(/<hh:spacing\b[^>]*\bhangul="(-?\d+)"/) || [])[1] || 0);
+      cps[m[1]] = { xml: x, h: +((x.match(/\bheight="(\d+)"/) || [])[1] || 1000), k: (ratio / 100) * (1 + sp / 100) };
+      maxId = Math.max(maxId, +m[1]);
+    }
+    var pps = {}; re = /<hh:paraPr\b[^>]*\bid="(\d+)"[\s\S]*?<\/hh:paraPr>/g;
+    while ((m = re.exec(hx))) {
+      var ls = m[0].match(/<hh:lineSpacing\b[^>]*type="PERCENT"[^>]*value="(\d+)"/);
+      var ml = m[0].match(/<hc:left\b[^>]*value="(-?\d+)"/), mr = m[0].match(/<hc:right\b[^>]*value="(-?\d+)"/);
+      pps[m[1]] = { ls: ls ? +ls[1] : 160, side: (ml ? Math.max(0, +ml[1]) : 0) + (mr ? Math.max(0, +mr[1]) : 0) };
+    }
+    var made = {}, added = [], count = 0;
+    function derived(id, s) {
+      var key = id + '@' + s; if (made[key]) return made[key];
+      var c = cps[id]; if (!c) return id;
+      var nid = String(++maxId), h = Math.max(FIT_MIN_HEIGHT, Math.round(c.h * s));
+      added.push(c.xml.replace(/\bid="\d+"/, 'id="' + nid + '"').replace(/\bheight="\d+"/, 'height="' + h + '"'));
+      cps[nid] = { xml: '', h: h, k: c.k };
+      return (made[key] = nid);
+    }
+    function margins(tc, tbl) {
+      var cm = kids(tc, 'cellMargin')[0], im = kids(tbl, 'inMargin')[0];
+      var src = tc.getAttribute('hasMargin') === '1' && cm ? cm : (im || cm);
+      function g(a) { return src ? +src.getAttribute(a) || 0 : 141; }
+      return { w: g('left') + g('right'), h: g('top') + g('bottom') };
+    }
+    function laidHeight(tc) { // 원래 칸의 실제 글 높이 (한글이 저장해 둔 줄 배치)
+      var hgt = 0;
+      cellPs(tc).forEach(function (p) {
+        kids(p, 'linesegarray').forEach(function (a) {
+          kids(a, 'lineseg').forEach(function (l) { hgt = Math.max(hgt, (+l.getAttribute('vertpos') || 0) + (+l.getAttribute('vertsize') || 0)); });
+        });
+      });
+      return hgt;
+    }
+    st.secs.forEach(function (sec) {
+      desc(sec.root, 'tbl').forEach(function (tbl) {
+        var rows = kids(tbl, 'tr'), rowH = [], cells = [];
+        rows.forEach(function (tr) {
+          kids(tr, 'tc').forEach(function (tc) {
+            var a = kids(tc, 'cellAddr')[0], sp = kids(tc, 'cellSpan')[0], sz = kids(tc, 'cellSz')[0];
+            if (!a || !sz) return;
+            var r = +a.getAttribute('rowAddr'), rs = sp ? +sp.getAttribute('rowSpan') || 1 : 1, mg = margins(tc, tbl);
+            var ps = cellPs(tc), touched = ps.some(function (p) { return !kids(p, 'linesegarray').length && !isBlank(pText(p)); });
+            cells.push({ tc: tc, r: r, rs: rs, sz: sz, mg: mg, touched: touched });
+            if (rs === 1 && !touched) rowH[r] = Math.max(rowH[r] || 0, +sz.getAttribute('height') || 0, laidHeight(tc) + mg.h);
+            else if (rs === 1) rowH[r] = Math.max(rowH[r] || 0, +sz.getAttribute('height') || 0);
+          });
+        });
+        cells.forEach(function (c) {
+          if (!c.touched || hasTable(c.tc)) return;
+          var avail = -c.mg.h; for (var r = c.r; r < c.r + c.rs; r++) avail += rowH[r] || 0;
+          avail = Math.max(avail, (+c.sz.getAttribute('height') || 0) - c.mg.h);
+          var width = (+c.sz.getAttribute('width') || 0) - c.mg.w;
+          if (width <= 0 || avail <= 0) return;
+          var ps = cellPs(c.tc).filter(function (p) { return !desc(p, 'tbl').length && !desc(p, 'pic').length; });
+          function need(s) {
+            return ps.reduce(function (sum, p) {
+              var run = kids(p, 'run')[0], cp = cps[run && run.getAttribute('charPrIDRef')] || { h: 1000, k: 1 };
+              var pp = pps[p.getAttribute('paraPrIDRef')] || { ls: 160, side: 0 }, h = Math.max(FIT_MIN_HEIGHT, cp.h * s);
+              var n = linesOf(pText(p), (width - pp.side) / (h * cp.k));
+              return sum + h * (n - 1) * pp.ls / 100 + h;
+            }, 0);
+          }
+          if (need(1) <= avail * 1.02) return;
+          var s = 1, best = FIT_MIN;
+          for (s = 0.95; s >= FIT_MIN - 1e-9; s = Math.round((s - 0.05) * 100) / 100) { if (need(s) <= avail * 1.02) { best = s; break; } }
+          ps.forEach(function (p) {
+            kids(p, 'run').forEach(function (run) {
+              var id = run.getAttribute('charPrIDRef'); if (id == null) return;
+              run.setAttribute('charPrIDRef', derived(id, best));
+            });
+          });
+          sec.changed = true; count++;
+        });
+      });
+    });
+    if (added.length) {
+      hx = hx.replace(/<\/hh:charProperties>/, added.join('') + '</hh:charProperties>')
+        .replace(/(<hh:charProperties\b[^>]*itemCnt=")(\d+)"/, function (_, a, n) { return a + (+n + added.length) + '"'; });
+      st.zip[hpath] = strToU8(hx);
+    }
+    return count;
+  }
+
   async function save(st) {
+    st.fitted = fitCells(st);
     st.secs.forEach(function (sec) {
       if (!sec.changed) return;
       var x = new XMLSerializer().serializeToString(sec.doc);
