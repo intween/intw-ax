@@ -877,6 +877,17 @@ export const FILL = (function () {
       }
       return out;
     }
+    /** 성명(또는 사업명) 칸에 이미 글이 적힌 줄이 2줄 이상이고 절반 이상이면 → 채울 서식이 아니라 내용이 있는 표 */
+    function filledTable(g, h) {
+      var key = h.cols.filter(function (x) { return x.kind === 'name'; })[0] || h.cols.filter(function (x) { return x.kind === 'pname'; })[0];
+      if (!key) return false;
+      var rows = dataRows(g, h), full = rows.filter(function (x) {
+        var kc = g.at(x.r, key.c); if (!kc || kc.r !== x.r) return false;
+        var t = String(kc.text || '').trim();
+        return !isBlank(t) && !isGuide(t) && !/^(예|예시|ex|e\.g)[\s.):]/i.test(t) && !/^[▢□☐○◯\d\s.)]*$/.test(t);
+      }).length;
+      return full >= 2 && full * 2 >= rows.length;
+    }
     /** 행이 모자라면 같은 모양 행을 더 붙임 */
     function grow(sec, tbl, g, h, need, label) {
       var rows = dataRows(g, h), key = h.cols.filter(function (x) { return x.kind === 'name'; })[0] || h.cols.filter(function (x) { return x.kind === 'pname'; })[0];
@@ -1004,6 +1015,9 @@ export const FILL = (function () {
           if (first && overwrite(sec, first.tc, '해당 없음')) { report.push({ ctx: ctx, field: '신인도', value: '해당 없음', how: '기준 데이터 · 처분 이력이 있으면 고쳐 주세요' }); notes.push('신인도 확인서에 「해당 없음」을 넣었어요 — 지체상금 · 제재 처분 이력이 있으면 고쳐 주세요.'); }
           return;
         }
+
+        /* 이미 내용이 적힌 본문 표(예: '과업명 | 시기' 추진 일정표)는 서식이 아니므로 목록을 채우지 않음 */
+        if (h && !personLab(g) && filledTable(g, h)) return;
 
         /* ① 개인 이력서 서식 (성명 · 생년월일 … 항목 이름 옆 빈칸) */
         var nameLab = personLab(g);
