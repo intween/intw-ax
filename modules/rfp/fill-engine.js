@@ -226,6 +226,19 @@ export const FILL = (function () {
     ps.some(function (x) { var nx = out ? out + ', ' + x : x; if (nx.length > room) return true; out = nx; return false; });
     return out || ps[0] || v;
   }
+  /** 실적 표의 사업개요처럼 줄 높이가 정해진 칸: 가장 작은 글자로도 넘치지 않게 칸 크기의 70%까지만 남김 (쉼표 · 어절 단위) */
+  function cutTo(v, tc) {
+    v = String(v || '').replace(/\s+/g, ' ').trim(); if (!tc) return v;
+    var sz = kids(tc, 'cellSz')[0], h = Math.max(600, (CHAR_H[charPrOf(tc)] || 1000) * 0.6);
+    var lines = sz ? Math.max(1, Math.floor(((+sz.getAttribute('height') || 0) - 282) / (h * 1.6))) : 1;
+    var room = Math.max(12, Math.floor(cellCap(tc) * lines * 0.7));
+    if (v.length <= room) return v;
+    var ps = v.split(/\s*[,，·ㆍ\/]\s*/).filter(String), out = '';
+    ps.some(function (x) { var nx = out ? out + ', ' + x : x; if (nx.length > room) return true; out = nx; return false; });
+    if (out.length >= room * 0.5) return out;
+    var cut = v.slice(0, room), sp = cut.lastIndexOf(' ');
+    return (sp > room * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,，·(（]+$/, '');
+  }
   function cellRoom(tc) {
     var sz = kids(tc, 'cellSz')[0], h = Math.max(600, (CHAR_H[charPrOf(tc)] || 1000) * 0.6);
     var lines = sz ? ((+sz.getAttribute('height') || 0) - 282) / (h * 1.6) : 1;
@@ -1171,6 +1184,7 @@ export const FILL = (function () {
                 : col.kind === 'period' ? (x['계약기간'] || x['계약일자'] || '').replace(/\s+/g, ' ').trim() : col.kind === 'amount' ? (has('joint') ? divMoney(perfAmt(x['금액']).total, unitOf(col.text) || unit) : perfMoney(x['금액'], unitOf(col.text) || unit))
                   : col.kind === 'joint' ? (function (a) { return a.share && a.total && a.share < a.total ? '공동수행 (인트윈 지분 ' + Math.round(a.share / a.total * 100) + '%)' : '-'; })(perfAmt(x['금액']))
                   : col.kind === 'year' ? x['연도'] : col.kind === 'content' ? ov.replace(/\s+/g, ' ').slice(0, 120) : '';
+              if (col.kind === 'content') { var vc = g.at(row.r, col.c); if (vc && vc.r === row.r) v = cutTo(v, vc.tc); }
               put(sec, tbl, row.r, col.c, v, '실적 · ' + firstLine(col.text).trim(), '기준 데이터 · 수행실적');
             });
           });
