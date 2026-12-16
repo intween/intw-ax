@@ -1194,7 +1194,15 @@ export const FILL = (function () {
     var last = found[found.length - 1], sec = last.sec, top = last.tbl;
     while (top.parentNode && top.parentNode !== sec.root) top = top.parentNode;
     if (top.parentNode !== sec.root) return { added: 0, found: found.length };
-    var isTitle = function (tx) { return /^[\[<【(]?\s*(별지|서식)/.test(tx); };
+    var isTitle = function (tx) { return /^[\[<【(〔]?\s*(별지|서식|별첨|양식)/.test(tx); };
+    // 서식 하나가 표 여러 개로 나뉜 경우(예: 인적사항 표 + 경력 표 + 작성 유의사항 표) 뒤따르는 표도 같은 서식으로 봄
+    var tailTbl = function (tb) {
+      var g = grid(tb); if (personLab(g)) return false;
+      var ks = {}; g.cells.forEach(function (c) { var k = colKind(c.text); if (k) ks[k] = 1; });
+      if (ks.pname && !ks.amount && (ks.period || ks.client || ks.duty || ks.role || ks.year)) return true;          // 경력 · 사업 목록 표
+      var tx = g.cells.map(function (c) { return c.text; }).join(' ').trim();
+      return tb.getAttribute('rowCnt') === '1' && !isTitle(tx) && /^(\d+\s*[.)]|※|\*|주\s*[)）:]|[-○ㅇ·])/.test(tx);   // 유의사항 상자
+    };
     // 앞쪽: '[서식 제22호]' · '참여인력 이력사항' 같은 제목 줄
     var start = top, cand = top, k = 0, gotTitle = false;
     for (var prev = top.previousElementSibling; prev && k < 4; prev = prev.previousElementSibling, k++) {
@@ -1205,10 +1213,11 @@ export const FILL = (function () {
     if (gotTitle) start = cand;
     // 뒤쪽: 표 아래 ※ 유의사항
     var end = top;
-    for (var nx = top.nextElementSibling, j = 0; nx && j < 14; nx = nx.nextElementSibling, j++) {
-      if (nx.localName !== 'p' || desc(nx, 'tbl').length) break;
-      var t2 = pText(nx).trim();
-      if (isTitle(t2) || nx.getAttribute('pageBreak') === '1') break;
+    for (var nx = top.nextElementSibling, j = 0; nx && j < 24; nx = nx.nextElementSibling, j++) {
+      if (nx.localName !== 'p' || desc(nx, 'secPr').length || nx.getAttribute('pageBreak') === '1') break;
+      var tbs = kids(nx, 'run').reduce(function (a, r) { return a.concat(kids(r, 'tbl')); }, []);
+      if (desc(nx, 'tbl').length && (!tbs.length || !tbs.every(tailTbl))) break;
+      if (!tbs.length && isTitle(pText(nx).trim())) break;
       end = nx;
     }
     var block = []; for (var x = start; ; x = x.nextElementSibling) { block.push(x); if (x === end) break; }
