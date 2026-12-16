@@ -185,7 +185,13 @@ export const FILL = (function () {
     var h = CHAR_H[charPrOf(tc)] || 1000;
     return w / (Math.max(600, h * 0.6));
   }
-  function isNarrow(tc) { return cellCap(tc) < 4; }
+  /** 칸에 들어갈 만한 글자 수 (최소 글자 크기 기준, 칸 높이까지 고려해 넉넉히) */
+  function cellRoom(tc) {
+    var sz = kids(tc, 'cellSz')[0], h = Math.max(600, (CHAR_H[charPrOf(tc)] || 1000) * 0.6);
+    var lines = sz ? ((+sz.getAttribute('height') || 0) - 282) / (h * 1.6) : 1;
+    return cellCap(tc) * Math.max(2.5, lines) * 1.5;
+  }
+  function isNarrow(tc) { return cellCap(tc) < 2.5; }   // 상자 사이 간격처럼 글자가 거의 안 들어가는 칸
   function ownerTbl(n, root) { n = n.parentNode; while (n && n !== root) { if (n.localName === 'tbl') return n; n = n.parentNode; } return null; }
 
   /* ───── 1. 열기 ───── */
@@ -480,7 +486,7 @@ export const FILL = (function () {
         if (after.length) lines.push('표 아래 유의사항(반드시 따를 것): ' + after.join(' / '));
         Object.keys(rows).map(Number).sort(function (a, b) { return a - b; }).slice(0, 80).forEach(function (r) {
           lines.push('r' + r + ': ' + rows[r].sort(function (a, b) { return a.c - b.c; }).map(function (c) {
-            var t = hasTable(c.tc) ? '[표 안의 표]' : isBlank(c.text) ? (isNarrow(c.tc) ? '[좁은 칸·쓰지 말 것]' : '__') : '"' + c.text.replace(/\s+/g, ' ').trim().slice(0, 140) + '"';
+            var t = hasTable(c.tc) ? '[표 안의 표]' : isBlank(c.text) ? (isNarrow(c.tc) ? '[좁은 칸·쓰지 말 것]' : '__' + (cellRoom(c.tc) < 120 ? '(약 ' + Math.max(2, Math.floor(cellRoom(c.tc) / 2)) + '자)' : '')) : '"' + c.text.replace(/\s+/g, ' ').trim().slice(0, 140) + '"';
             return 'c' + c.c + (c.cs > 1 ? '(' + c.cs + '칸)' : '') + (c.rs > 1 ? '(' + c.rs + '줄)' : '') + '=' + t;
           }).join(' | '));
         });
@@ -556,7 +562,7 @@ export const FILL = (function () {
       var T = st.tables[f.t]; if (!T) { skipped++; return; }
       var g = grid(T.tbl), c = g.at(f.r, f.c);
       if (!c || c.r !== f.r || c.c !== f.c || !isBlank(cellText(c.tc)) || hasTable(c.tc)) { skipped++; return; }
-      if (isNarrow(c.tc) && String(f.v).replace(/\s/g, '').length > 2) { skipped++; return; }   // 좁은 칸(상자 사이 간격 등)에 긴 글을 넣으면 칸이 세로로 늘어나 표가 깨짐
+      if (isNarrow(c.tc) || String(f.v).replace(/\s/g, '').length > cellRoom(c.tc)) { skipped++; return; }   // 좁은 칸에 긴 글을 넣으면 칸이 세로로 늘어나 표가 깨짐
       var head = g.at(0, c.c), rowLab = g.at(c.r, 0);
       var name = [rowLab && rowLab !== c ? firstLine(rowLab.text) : '', head && head !== c && head !== rowLab ? firstLine(head.text) : ''].filter(String).join(' / ').slice(0, 40);
       if (setCellLines(T.sec.doc, c.tc, f.v, charPrOf(c.tc))) {
@@ -1262,10 +1268,11 @@ export const FILL = (function () {
   var FIT_MIN = 0.6, FIT_MIN_HEIGHT = 600; // 최소 60% · 6pt
   function charW(ch) {
     var c = ch.charCodeAt(0);
-    if (ch === ' ' || ch === '\t') return 0.32;
-    if (c < 0x80) return /[0-9]/.test(ch) ? 0.55 : /[A-Z]/.test(ch) ? 0.66 : /[a-z]/.test(ch) ? 0.52 : 0.36;
-    if (c >= 0x2010 && c <= 0x206f) return 0.5; // 문장부호
-    return 1;
+    // 한글 글꼴마다 영문·숫자 폭이 달라 넉넉하게 잡음 (모자라게 잡으면 한 줄이 두 줄이 되어 쪽이 밀림)
+    if (ch === ' ' || ch === '\t') return 0.36;
+    if (c < 0x80) return /[0-9]/.test(ch) ? 0.62 : /[A-Z]/.test(ch) ? 0.72 : /[a-z]/.test(ch) ? 0.58 : 0.5;
+    if (c >= 0x2010 && c <= 0x206f) return 0.6; // 문장부호
+    return 1.04;
   }
   /** 문단 하나가 폭(width, 글자높이 단위)에서 몇 줄이 되는지 (어절 단위 줄바꿈) */
   function linesOf(text, width) {
@@ -1345,11 +1352,12 @@ export const FILL = (function () {
             return ps.reduce(function (sum, p) {
               var run = kids(p, 'run')[0], cp = cps[run && run.getAttribute('charPrIDRef')] || { h: 1000, k: 1 };
               var pp = pps[p.getAttribute('paraPrIDRef')] || { ls: 160, side: 0 }, h = Math.max(FIT_MIN_HEIGHT, cp.h * s);
-              var n = linesOf(pText(p), (width - pp.side) / (h * cp.k));
+              var n = linesOf(pText(p), (width - pp.side) / (h * cp.k) / 1.06);
               return sum + h * (n - 1) * pp.ls / 100 + h;
             }, 0);
           }
           if (need(1) <= avail * 1.02) return;
+          if (st.diag) st.diag.push({ ctx: sec.ctxOf.get(cellPs(c.tc)[0]) || '', text: cellText(c.tc).slice(0, 80), avail: avail, need1: Math.round(need(1)), needMin: Math.round(need(FIT_MIN)), width: width });
           var s = 1, best = FIT_MIN;
           for (s = 0.95; s >= FIT_MIN - 1e-9; s = Math.round((s - 0.05) * 100) / 100) { if (need(s) <= avail * 1.02) { best = s; break; } }
           ps.forEach(function (p) {
