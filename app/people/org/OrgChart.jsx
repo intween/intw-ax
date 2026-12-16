@@ -97,7 +97,7 @@ export default function OrgChart({ manage, preview }) {
     const to = renaming.to.trim();
     if (to && to !== renaming.from) {
       const merge = columns.some((c) => c.department === to);
-      if (merge && !window.confirm(`‘${to}’ 팀이 이미 있습니다. ‘${renaming.from}’ 사람들을 ‘${to}’ 팀으로 합칠까요?`)) return;
+      if (merge && !window.confirm(`‘${to}’ 부서가 이미 있습니다. ‘${renaming.from}’ 사람들을 ‘${to}’(으)로 합칠까요?`)) return;
       setColumns((current) => renameColumn(current, renaming.from, to));
       setLive(`${renaming.from} → ${to}`);
     }
@@ -105,16 +105,16 @@ export default function OrgChart({ manage, preview }) {
   }
   function deleteTeam(column) {
     const n = column.people.length;
-    if (n && !window.confirm(`‘${column.department}’ 팀을 삭제할까요? 소속 ${n}명은 ‘${UNASSIGNED}’으로 옮겨집니다. (변경 저장을 눌러야 반영)`)) return;
+    if (n && !window.confirm(`‘${column.department}’ 부서를 삭제할까요? 소속 ${n}명은 ‘${UNASSIGNED}’으로 옮겨집니다. (변경 저장을 눌러야 반영)`)) return;
     setColumns((current) => removeColumn(current, column.department));
-    setLive(`${column.department} 팀 삭제`);
+    setLive(`${column.department} 부서 삭제`);
   }
   async function save() {
     setBusy(true); setNotice(null);
     try {
       await submit('/api/org/reorder', { moves });
       setOriginal(columns.map((c) => ({ ...c, people: c.people.slice() })));
-      setNotice({ text: `${moves.length}명의 변경을 저장했습니다. 팀 이름이 바뀐 사람은 프로필에도 새 이름으로 보입니다.` });
+      setNotice({ text: `${moves.length}명의 변경을 저장했습니다. 부서 이름이 바뀐 사람은 프로필에도 새 이름으로 보입니다.` });
     } catch (e) { setNotice({ text: e.message, error: true }); } finally { setBusy(false); }
   }
 
@@ -123,12 +123,12 @@ export default function OrgChart({ manage, preview }) {
   return <>
     <div className="portal-card il-org-bar">
       <label className="il-search">구성원 검색<input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="이름, 직위, 부서" /></label>
-      <span className="portal-role">재직 {total}명 · {columns.length}개 팀</span>
+      <span className="portal-role">재직 {total}명 · {columns.length}개 부서</span>
       {manage && <form className="portal-actions" onSubmit={addDepartment}>
-        <label className="il-inline">새 팀<input value={newDepartment} onChange={(e) => setNewDepartment(e.target.value)} maxLength={120} placeholder="팀 이름" /></label>
-        <button type="submit" disabled={!newDepartment.trim()}>팀 추가</button></form>}
+        <label className="il-inline">새 부서<input value={newDepartment} onChange={(e) => setNewDepartment(e.target.value)} maxLength={120} placeholder="부서 이름" /></label>
+        <button type="submit" disabled={!newDepartment.trim()}>부서 추가</button></form>}
     </div>
-    {manage && <p className="muted il-hint">끌어서 옮기거나, 카드를 선택하고 <kbd>스페이스</kbd> → 방향키 → <kbd>스페이스</kbd>로 옮길 수 있습니다. 터치 화면에서는 카드 아래 ‘부서 이동’을 쓰세요. 팀 이름 옆 ‘이름 변경’ · ‘삭제’도 ‘변경 저장’을 눌러야 반영됩니다.</p>}
+    {manage && <p className="muted il-hint">끌어서 옮기거나, 카드를 선택하고 <kbd>스페이스</kbd> → 방향키 → <kbd>스페이스</kbd>로 옮길 수 있습니다. 터치 화면에서는 카드 아래 ‘부서 이동’을 쓰세요. 부서 이름 옆 ‘이름 변경’ · ‘삭제’도 ‘변경 저장’을 눌러야 반영됩니다.</p>}
     <div role="status" aria-live="polite" className="il-sr">{live}</div>
     {notice && <p className={notice.error ? 'portal-error' : 'portal-success'} role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     <div className="il-org">
@@ -138,14 +138,14 @@ export default function OrgChart({ manage, preview }) {
         onDrop={manage ? (e) => drop(e, column.department, Number(over?.split(':').at(-1) ?? column.people.length)) : undefined}>
         {renaming?.from === column.department
           ? <form className="il-team-edit" onSubmit={renameTeam}>
-              <input aria-label={`${column.department} 새 팀 이름`} value={renaming.to} maxLength={120} autoFocus
+              <input aria-label={`${column.department} 새 부서 이름`} value={renaming.to} maxLength={120} autoFocus
                 onChange={(e) => setRenaming({ ...renaming, to: e.target.value })} onKeyDown={(e) => e.key === 'Escape' && setRenaming(null)} />
               <button type="submit" className="primary" disabled={!renaming.to.trim()}>확인</button>
               <button type="button" onClick={() => setRenaming(null)}>취소</button></form>
           : <h2>{column.department} <span className="badge">{column.people.length}</span>
               {manage && column.department !== UNASSIGNED && <span className="il-team-tools">
-                <button type="button" onClick={() => setRenaming({ from: column.department, to: column.department })} aria-label={`${column.department} 팀 이름 바꾸기`}>이름 변경</button>
-                <button type="button" className="danger" onClick={() => deleteTeam(column)} aria-label={`${column.department} 팀 삭제`}>삭제</button></span>}</h2>}
+                <button type="button" onClick={() => setRenaming({ from: column.department, to: column.department })} aria-label={`${column.department} 부서 이름 바꾸기`}>이름 변경</button>
+                <button type="button" className="danger" onClick={() => deleteTeam(column)} aria-label={`${column.department} 부서 삭제`}>삭제</button></span>}</h2>}
         <ul>{column.people.map((person, index) => <li key={person.employee_id}
           className={`${over === `${column.department}:${index}` ? 'drop-here' : ''}`}
           onDragOver={manage ? (e) => { e.preventDefault(); e.stopPropagation(); setOver(`${column.department}:${index}`); } : undefined}
