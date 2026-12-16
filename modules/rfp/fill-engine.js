@@ -107,8 +107,8 @@ export const FILL = (function () {
   /* 칸에 글자 넣기 — 칸의 기존 글자 모양(charPr)을 그대로 씀. 줄 배치 정보는 지워서 한글이 다시 계산하게 함 */
   // 줄 배치 캐시(linesegarray)를 지운다. 지운 것은 기억해 두었다가, 저장할 때 새 글이 한 줄에 들어가면 되돌린다
   // (원본 캐시가 한글이 새로 계산한 배치보다 약간 촘촘한 경우가 많아, 지우기만 하면 꽉 찬 서식이 다음 쪽으로 밀림)
-  var SAVED_LS = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-  function dropLayout(p) { kids(p, 'linesegarray').forEach(function (x) { if (SAVED_LS && !SAVED_LS.has(p)) SAVED_LS.set(p, x); p.removeChild(x); }); }
+  var SAVED_LS = typeof WeakMap !== 'undefined' ? new WeakMap() : null, DROPPED = [];
+  function dropLayout(p) { kids(p, 'linesegarray').forEach(function (x) { if (SAVED_LS && !SAVED_LS.has(p)) { SAVED_LS.set(p, x); DROPPED.push(p); } p.removeChild(x); }); }
   function setCell(doc, tc, text, refCharPr) {
     var p = cellPs(tc)[0]; if (!p) return false;
     var run = kids(p, 'run')[0];
@@ -1329,6 +1329,31 @@ export const FILL = (function () {
       cps[nid] = { xml: '', h: h, k: c.k };
       return (made[key] = nid);
     }
+    // 원래 한 줄이던 문단(표 칸·본문 모두): 새 글이 원래 줄 폭(horzsize)에 들어가면 원래 줄 배치를 되돌리고,
+    // 조금 넘치면(75%까지) 글자를 줄여 한 줄로 맞춤 → "주 소 : …" 같은 줄이 두 줄이 되어 서식이 다음 쪽으로 밀리는 것 방지
+    var docs = st.secs.map(function (x) { return x.doc; });
+    DROPPED = DROPPED.filter(function (p) {
+      var di = docs.indexOf(p.ownerDocument); if (di < 0) return true;   // 다른 문서 것은 남겨 둠
+      var saved = SAVED_LS.get(p), segs = saved ? kids(saved, 'lineseg') : [];
+      if (!p.parentNode || kids(p, 'linesegarray').length || segs.length !== 1 || isBlank(pText(p))) return false;
+      if (desc(p, 'tbl').length || desc(p, 'pic').length) return false;
+      var w = +segs[0].getAttribute('horzsize') || 0; if (w <= 0) return false;
+      var runs = kids(p, 'run'), wid = 0;
+      runs.forEach(function (run) {
+        var cp = cps[run.getAttribute('charPrIDRef')] || { h: 1000, k: 1 }, t = kids(run, 't').map(function (x) { return x.textContent; }).join('');
+        for (var i = 0; i < t.length; i++) wid += charW(t[i]) * cp.h * cp.k * 1.06;
+      });
+      var sc = wid <= w ? 1 : w / wid;
+      if (sc < 0.75) return false;                       // 많이 넘치면 한글이 여러 줄로 배치 (칸 맞춤에서 처리)
+      if (sc < 1) {
+        var s2 = Math.floor(sc * 20) / 20;               // 0.05 단위로 내림
+        runs.forEach(function (run) { var id = run.getAttribute('charPrIDRef'); if (id != null) run.setAttribute('charPrIDRef', derived(id, s2)); });
+        count++;
+      }
+      segs[0].setAttribute('textpos', '0');
+      p.appendChild(saved); st.secs[di].changed = true;
+      return false;
+    });
     function margins(tc, tbl) {
       var cm = kids(tc, 'cellMargin')[0], im = kids(tbl, 'inMargin')[0];
       var src = tc.getAttribute('hasMargin') === '1' && cm ? cm : (im || cm);

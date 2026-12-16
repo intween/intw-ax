@@ -98,7 +98,7 @@ export function FillAuto({ canManage, handoff, onContinue }) {
   const [steps, setSteps] = useState({}), [job, setJob] = useState(null), [running, setRunning] = useState(false), [error, setError] = useState('');
   const saver = useSaver(), refPicker = useRef(null);
 
-  const choose = (f) => { setFile(f); setJob(null); setSteps({}); setError(''); setTask(t => t || titleOf(f.name)); };
+  const choose = (f) => { setFile(f); setJob(null); setSteps({}); setError(''); setTask(t => (!t || t === titleOf(file?.name)) ? titleOf(f.name) : t); };   // 앞 파일에서 자동으로 넣은 과업명은 새 파일 이름으로 바꿈 (직접 고친 과업명은 유지)
   useEffect(() => { if (handoff?.tool === 'fill' && handoff.file) { choose(handoff.file); setArrived(handoff.file.name); } }, [handoff]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const staff = useMemo(() => (base?.staff || []).filter(s => String(s['재직'] || 'Y').toUpperCase() !== 'N'), [base]);
