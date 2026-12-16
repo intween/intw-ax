@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanCard } from '../../lib/access-cards.mjs';
-import { personHref, cleanCareer, cleanPatch, filterPeople, moveCard, movesBetween, optionsOf, profileSections, toColumns, UNASSIGNED, MASKED_RRN } from '../../lib/people.mjs';
+import { personHref, cleanCareer, cleanPatch, filterPeople, moveCard, movesBetween, optionsOf, renameColumn, removeColumn, profileSections, toColumns, UNASSIGNED, MASKED_RRN } from '../../lib/people.mjs';
 import { isJpeg, photoName } from '../../lib/people-photo.mjs';
 
 const rows = [
@@ -118,4 +118,27 @@ test('이메일 정규화와 본인 판정(메인·서브 모두)', () => {
   assert.equal(canEditPerson(emails, 'sub@example.test', false), true);
   assert.equal(canEditPerson(emails, 'other@example.test', false), false);
   assert.equal(canEditPerson([], 'x@example.test', true), true);
+});
+
+test('renameColumn/removeColumn: 부서 이름 바꾸기·합치기·삭제는 그 부서 사람 모두의 저장 목록이 된다', () => {
+  const before = toColumns(rows.filter((r) => r.employment_status === '재직'));
+  const renamed = renameColumn(before, '기획실', '경영기획실');
+  assert.deepEqual(renamed.map((c) => c.department), ['경영기획실', UNASSIGNED]);
+  assert.deepEqual(movesBetween(before, renamed).map((m) => [m.employee_id, m.department]), [['T-2', '경영기획실'], ['T-1', '경영기획실']]);
+  // 같은 이름·빈 이름·미지정 칸은 그대로
+  assert.equal(renameColumn(before, '기획실', '  '), before);
+  assert.equal(renameColumn(before, UNASSIGNED, '새팀'), before);
+  assert.equal(renameColumn(before, '기획실', UNASSIGNED), before);
+  // 있는 부서 이름으로 바꾸면 합침
+  const withNew = toColumns(rows.filter((r) => r.employment_status === '재직'), ['신설팀']);
+  const merged = renameColumn(moveCard(withNew, 'T-4', '신설팀', 0), '신설팀', '기획실');
+  assert.deepEqual(merged.find((c) => c.department === '기획실').people.map((p) => p.employee_id), ['T-2', 'T-1', 'T-4']);
+  assert.equal(merged.some((c) => c.department === '신설팀'), false);
+  // 삭제: 사람은 부서 미지정(null)으로
+  const removed = removeColumn(before, '기획실');
+  assert.deepEqual(removed.map((c) => c.department), [UNASSIGNED]);
+  assert.deepEqual(movesBetween(before, removed).filter((m) => m.department === null).map((m) => m.employee_id).sort(), ['T-1', 'T-2', 'T-4']);
+  // 빈 부서 삭제는 칸만 없앰, 미지정 칸은 삭제 안 됨
+  assert.deepEqual(removeColumn(withNew, '신설팀').map((c) => c.department), ['기획실', UNASSIGNED]);
+  assert.equal(removeColumn(before, UNASSIGNED), before);
 });

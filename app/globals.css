@@ -283,3 +283,10 @@ button.link { border:0; background:none; padding:0; color:var(--accent); text-al
 .il-requests ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}.il-requests li{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .il-inline{flex-wrap:wrap}.il-inline input[type=email]{flex:1 1 200px;min-width:0;width:auto}.il-inline input[type=checkbox]{width:18px;height:18px;flex:none}
 .il-emails li{min-width:0}.il-emails li>span:first-child{overflow-wrap:anywhere}
+
+.il-team-tools{display:inline-flex;gap:4px;margin-left:auto}
+.il-team-tools button{font-size:12px;padding:3px 8px;min-height:0;border-radius:999px}
+.il-team-tools button.danger{color:#c62828;border-color:#f1c4c4}
+.il-org-col h2{justify-content:flex-start;gap:6px;flex-wrap:wrap}
+.il-team-edit{display:flex;gap:6px;margin:0 0 10px}.il-team-edit input{flex:1;min-width:0}
+.il-team-edit button{font-size:13px;padding:4px 10px}
