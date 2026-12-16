@@ -934,9 +934,51 @@ export const FILL = (function () {
     }
 
     /** 조직도 표: '직위, 성명, 기술등급' · '○○부문' · '000(직위)' 안내 글자를 실제 조직으로 바꿈 */
+    /** 용역 수행조직도 — 「사업책임자」 상자(아래 빈칸) · 「      부문」 상자 줄(위: 직위 | 성명, 아래: 인력 · 담당업무)처럼 '직위, 성명' 칸이 없는 모양 */
+    function orgBoxes(sec, tbl, g, ctx) {
+      if (!team.length || g.cells.length > 40) return false;
+      var holder = tbl; while (holder && holder.localName !== 'p') holder = holder.parentNode;
+      var before = ''; for (var sb = holder && holder.previousElementSibling, k = 0; sb && k < 6; sb = sb.previousElementSibling, k++) {
+        if (sb.localName !== 'p') continue;
+        var pt = desc(sb, 'tbl').length ? '' : pText(sb);   // 바로 위 「사업책임자」 상자 같은 표는 건너뛰고 제목 글만 봄
+        before = pt + ' ' + before;
+        if (/조직/.test(pt) || sb.getAttribute('pageBreak') === '1') break;
+      }
+      if (!/수행\s*조직|사업\s*수행|과업\s*수행|용역\s*수행|참여\s*인력|투입\s*인력/.test(before + ' ' + ctx)) return false;
+      var line = function (t) { var pos = personVal(t, 'pos'), s = staffBy(t.x.name).s; return [pos, t.x.name].filter(String).join(' ') + (s['기술자등급'] ? ' (' + s['기술자등급'] + ')' : ''); };
+      var hd = g.cells.filter(function (c) { return /^(사업)?(총괄)?책임자$/.test(norm(c.text)); })[0];
+      if (hd && g.cells.length <= 4) {
+        var below = g.at(hd.r + 1, hd.c);
+        if (!below || below === hd || !isBlank(below.text)) return false;
+        var v = line(team[0]) + ' · 사업총괄책임자(PM)';
+        if (overwrite(sec, below.tc, v)) report.push({ ctx: ctx, field: '사업수행 조직 · 총괄', value: v, how: '기준 데이터 · 투입팀' });
+        return true;
+      }
+      var boxes = g.cells.filter(function (c) { return /^[○◯oO0ㅇ]*부문$/.test(norm(c.text)); }).sort(function (a, b) { return a.r - b.r || a.c - b.c; });
+      if (boxes.length < 2 || boxes.some(function (b) { return b.r !== boxes[0].r; })) return false;
+      var by = {}; team.slice(1).forEach(function (t) { var f = String(t.x.field || '실무').replace(/\s*부문$/, ''); (by[f] = by[f] || []).push(t); });
+      var groups = Object.keys(by).map(function (k2) { return { name: k2, list: by[k2] }; });
+      if (groups.length > boxes.length) {
+        var rest = groups.splice(boxes.length - 1);
+        groups.push({ name: rest.map(function (x) { return x.name; }).slice(0, 2).join('·') + (rest.length > 2 ? ' 외' : ''), list: [].concat.apply([], rest.map(function (x) { return x.list; })) });
+      }
+      boxes.forEach(function (b, i) {
+        var gr = groups[i];
+        var up = g.cells.filter(function (c) { return c.r + c.rs === b.r && c.c >= b.c && c.c < b.c + b.cs && isBlank(c.text); }).sort(function (a, b2) { return a.c - b2.c; });
+        var down = g.cells.filter(function (c) { return c.r === b.r + b.rs && c.c === b.c && isBlank(c.text); })[0];
+        if (!gr) { overwrite(sec, b.tc, ' '); return; }
+        var lead = gr.list.slice().sort(function (x, y) { return rankOf(personVal(x, 'pos')) - rankOf(personVal(y, 'pos')); })[0];
+        overwrite(sec, b.tc, gr.name + ' 부문');
+        if (up.length >= 2) { overwrite(sec, up[0].tc, personVal(lead, 'pos') || '책임'); overwrite(sec, up[1].tc, lead.x.name); }
+        else if (up.length === 1) overwrite(sec, up[0].tc, line(lead));
+        if (down) overwrite(sec, down.tc, gr.list.map(function (t) { return line(t) + (t.x.duty ? '\n- ' + t.x.duty : ''); }).join('\n'));
+        report.push({ ctx: ctx, field: '사업수행 조직 · ' + gr.name, value: gr.list.map(function (t) { return t.x.name; }).join(', '), how: '기준 데이터 · 투입팀 역할' });
+      });
+      return true;
+    }
     function orgFill(sec, tbl, g, ctx) {
       var top = g.cells.filter(function (c) { return /^직위,?성명/.test(norm(c.text)); })[0];
-      if (!top) return false;
+      if (!top) return orgBoxes(sec, tbl, g, ctx);
       var boxes = g.cells.filter(function (c) { return /^[○◯oO0ㅇ]*부문$/.test(norm(c.text)); }).sort(function (a, b) { return a.c - b.c; });
       var near = tableNotes(tbl), isProj = /사업수행|참여인력|투입/.test(near.split('※')[0]) && team.length;
       var holder = tbl; while (holder && holder.localName !== 'p') holder = holder.parentNode;
