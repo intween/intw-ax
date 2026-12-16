@@ -903,11 +903,11 @@ export const FILL = (function () {
     function orgFill(sec, tbl, g, ctx) {
       var top = g.cells.filter(function (c) { return /^직위,?성명/.test(norm(c.text)); })[0];
       if (!top) return false;
-      var boxes = g.cells.filter(function (c) { return /^[○◯oO0ㅇ]+부문$/.test(norm(c.text)); }).sort(function (a, b) { return a.c - b.c; });
+      var boxes = g.cells.filter(function (c) { return /^[○◯oO0ㅇ]*부문$/.test(norm(c.text)); }).sort(function (a, b) { return a.c - b.c; });
       var near = tableNotes(tbl), isProj = /사업수행|참여인력|투입/.test(near.split('※')[0]) && team.length;
       var holder = tbl; while (holder && holder.localName !== 'p') holder = holder.parentNode;
       var before = ''; for (var sb = holder && holder.previousElementSibling, k = 0; sb && k < 2; sb = sb.previousElementSibling, k++) if (sb.localName === 'p') before = pText(sb) + ' ' + before;
-      isProj = team.length && /사업수행|참여인력|투입/.test(before);
+      isProj = team.length && /사업수행|수행\s*조직|참여\s*인력|투입|과업\s*수행|용역\s*수행/.test(before + ' ' + ctx);
       var co = d.co || {}, ceo = String(co['대표자'] || '');
       var line = function (name, pos) { var s = staffBy(name).s; return [pos, name].filter(String).join(' ') + (s['기술자등급'] ? ' (' + s['기술자등급'] + ')' : ''); };
       var groups = [];
@@ -932,7 +932,7 @@ export const FILL = (function () {
       }
       boxes.forEach(function (b, i) {
         var gr = groups[i];
-        var mem = g.cells.filter(function (c) { return c.r > b.r && c.c === b.c && /^[○◯oO0ㅇ]+직위$/.test(norm(c.text)); })[0];
+        var mem = g.cells.filter(function (c) { return c.r > b.r && c.c === b.c && /^([○◯oO0ㅇ]+직위|직위,?성명)$/.test(norm(c.text)); })[0];
         if (!gr) { overwrite(sec, b.tc, ' '); if (mem) overwrite(sec, mem.tc, ' '); return; }
         overwrite(sec, b.tc, gr.name + (isProj ? '' : ' (' + gr.list.length + '명)'));
         var lines = gr.list.sort(function (x, y) { return rankOf(x.pos) - rankOf(y.pos); }).map(function (x) { return line(x.name, x.pos); });
@@ -1073,6 +1073,8 @@ export const FILL = (function () {
           var seenN = {}; pool = pool.filter(function (y) { if (seenN[y.x['과업명']]) return false; seenN[y.x['과업명']] = 1; return true; });
           var freeP = dataRows(g, h).filter(function (x) { return x.blanks; }).length;
           var wantP = Math.min(pool.length, picked ? Math.max(freeP, pool.length) : (freeP >= 3 ? freeP : 5));
+          // 서식에 빈 줄이 넉넉하면(5줄 이상) 행을 늘리지 않음 — 늘리면 표 아래 유의사항이 다음 쪽으로 밀림
+          if (picked && freeP >= 5 && wantP > freeP) { notes.push('유사실적 ' + wantP + '건 중 서식 빈 줄 ' + freeP + '개만 넣었어요 — 더 넣으려면 한글에서 행을 추가해 주세요.'); wantP = freeP; }
           grow(sec, tbl, g, h, wantP, '수행실적');
           g = grid(tbl);
           var chosen = pool.slice(0, wantP).map(function (y) { return y.x; }).sort(function (a, b) { return (+b['연도'] || 0) - (+a['연도'] || 0); });
