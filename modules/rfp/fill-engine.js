@@ -21,6 +21,11 @@ export const FILL = (function () {
   function unnum(n) { return String(n || '').replace(/^\s*(?:(?:\d{1,2}|[가-하]|[a-zA-Z])\s*[.)．]|[①-⑳]|\(\s*\d{1,2}\s*\))\s*/, ''); }
   function firstLine(s) { return String(s || '').split('\n').map(function (x) { return x.trim(); }).filter(String)[0] || ''; }
   function isBlank(s) { return !String(s || '').replace(/[\s 　_]/g, ''); }
+  /** 서식의 안내·예시 글자 (예: 'PM/ 00부문 00담당', '○○대학교', 'OO팀') — 실제 값으로 바꿔 넣을 칸 */
+  function isGuide(s) {
+    var t = String(s || '').replace(/\s/g, '');
+    return t.length > 0 && t.length <= 30 && /(○○|〇〇|OO|ㅇㅇ|△△|00(부문|담당|팀|대학교?|기관|분야|업무|사업|본부|실|과))/.test(t);
+  }
 
   /* 항목 이름 → 넣을 값 (@는 과업 정보) */
   var FIELDS = [
@@ -180,6 +185,27 @@ export const FILL = (function () {
     return true;
   }
   function hasTable(tc) { return desc(tc, 'tbl').length > 0; }
+  /** 쓰는 칸: 머리 문장(예: '□ 주요연혁 <간략기재>') 아래에 빈 줄이 3줄 이상 있는 칸 → 빈 줄에 한 항목씩 씀 */
+  function writeArea(tc) {
+    if (!tc || hasTable(tc)) return null;
+    var ps = cellPs(tc), i = 0;
+    while (i < ps.length && !isBlank(pText(ps[i]))) i++;
+    if (i === 0 || i > 2) return null;
+    var rest = ps.slice(i);
+    if (rest.length < 3 || !rest.every(function (p) { return isBlank(pText(p)) && !desc(p, 'pic').length && !desc(p, 'tbl').length; })) return null;
+    var head = ps.slice(0, i).map(pText).join(' ').replace(/\s+/g, ' ').trim();
+    if (head.length > 40) return null;
+    var run = kids(rest[0], 'run')[0], cp = run && run.getAttribute('charPrIDRef'), sz = kids(tc, 'cellSz')[0];
+    var per = Math.floor(((sz ? +sz.getAttribute('width') : 30000) - 1300) / ((CHAR_H[cp] || 1000) * 1.08));
+    return { head: head, lines: rest, per: Math.max(8, per), cp: cp };
+  }
+  function setPara(doc, p, text, refCharPr) {
+    var run = kids(p, 'run')[0];
+    if (!run) { run = doc.createElementNS(HP, 'hp:run'); run.setAttribute('charPrIDRef', refCharPr || '0'); var lsa = kids(p, 'linesegarray')[0]; p.insertBefore(run, lsa || null); }
+    var t = kids(run, 't')[0];
+    if (!t) { t = doc.createElementNS(HP, 'hp:t'); run.appendChild(t); }
+    t.textContent = text; dropLayout(p);
+  }
   /** 칸 한 줄에 들어가는 한글 글자 수 (글자 크기를 최소로 줄였을 때). 조직도 상자 사이 간격 칸처럼 좁은 칸을 알아봄 */
   var CHAR_H = {};
   function cellCap(tc) {
@@ -459,7 +485,7 @@ export const FILL = (function () {
     st.secs.forEach(function (sec, si) {
       desc(sec.root, 'tbl').forEach(function (tbl, ti) {
         var g = grid(tbl), id = 's' + si + 't' + ti;
-        var blank = g.cells.filter(function (c) { return isBlank(c.text) && !hasTable(c.tc) && !isNarrow(c.tc); });
+        var blank = g.cells.filter(function (c) { return (isBlank(c.text) || isGuide(c.text) || writeArea(c.tc)) && !hasTable(c.tc) && !isNarrow(c.tc); });
         var filled = g.cells.filter(function (c) { return !isBlank(c.text); });
         if (!blank.length || !filled.length) return;           // 빈칸이 없거나, 글자가 하나도 없는 표(장식용)는 건너뜀
         st.tables[id] = { sec: sec, tbl: tbl };
@@ -489,7 +515,8 @@ export const FILL = (function () {
         if (after.length) lines.push('표 아래 유의사항(반드시 따를 것): ' + after.join(' / '));
         Object.keys(rows).map(Number).sort(function (a, b) { return a - b; }).slice(0, 80).forEach(function (r) {
           lines.push('r' + r + ': ' + rows[r].sort(function (a, b) { return a.c - b.c; }).map(function (c) {
-            var t = hasTable(c.tc) ? '[표 안의 표]' : isBlank(c.text) ? (isNarrow(c.tc) ? '[좁은 칸·쓰지 말 것]' : '__' + (cellRoom(c.tc) < 120 ? '(약 ' + Math.max(2, Math.floor(cellRoom(c.tc) / 2)) + '자)' : '')) : '"' + c.text.replace(/\s+/g, ' ').trim().slice(0, 140) + '"';
+            var wa = writeArea(c.tc);
+            var t = hasTable(c.tc) ? '[표 안의 표]' : wa ? '"' + wa.head + '" 아래 __(빈 줄 ' + wa.lines.length + '줄: 줄마다 한 항목, 한 줄 약 ' + wa.per + '자, \\n으로 구분)' : isGuide(c.text) ? '__(예시 "' + c.text.replace(/\s+/g, ' ').trim() + '" → 실제 값으로 바꿔 쓰기)' : isBlank(c.text) ? (isNarrow(c.tc) ? '[좁은 칸·쓰지 말 것]' : '__' + (cellRoom(c.tc) < 120 ? '(약 ' + Math.max(2, Math.floor(cellRoom(c.tc) / 2)) + '자)' : '')) : '"' + c.text.replace(/\s+/g, ' ').trim().slice(0, 140) + '"';
             return 'c' + c.c + (c.cs > 1 ? '(' + c.cs + '칸)' : '') + (c.rs > 1 ? '(' + c.rs + '줄)' : '') + '=' + t;
           }).join(' | '));
         });
@@ -564,8 +591,17 @@ export const FILL = (function () {
     (fills || []).forEach(function (f) {
       var T = st.tables[f.t]; if (!T) { skipped++; return; }
       var g = grid(T.tbl), c = g.at(f.r, f.c);
-      if (!c || c.r !== f.r || c.c !== f.c || !isBlank(cellText(c.tc)) || hasTable(c.tc)) { skipped++; return; }
+      var wa = c && c.r === f.r && c.c === f.c && writeArea(c.tc);
+      if (wa) {   // 머리 문장은 두고 빈 줄에 한 항목씩 (빈 줄 수를 넘기지 않음)
+        var ls = String(f.v).replace(/\r/g, '').split('\n').map(function (x) { return x.trim(); }).filter(String).slice(0, wa.lines.length);
+        ls.forEach(function (l, k) { setPara(T.sec.doc, wa.lines[k], l, wa.cp || charPrOf(c.tc)); });
+        if (ls.length) { T.sec.changed = true; report.push({ ctx: ctxCell(T.sec, c.tc), field: wa.head.slice(0, 40), value: ls.join(' / '), how: 'AI' }); }
+        return;
+      }
+      var guide = c && isGuide(cellText(c.tc));
+      if (!c || c.r !== f.r || c.c !== f.c || !(guide || isBlank(cellText(c.tc))) || hasTable(c.tc)) { skipped++; return; }
       if (isNarrow(c.tc) || String(f.v).replace(/\s/g, '').length > cellRoom(c.tc)) { skipped++; return; }   // 좁은 칸에 긴 글을 넣으면 칸이 세로로 늘어나 표가 깨짐
+      if (guide) cellPs(c.tc).forEach(function (p) { if (!desc(p, 'tbl').length) ownTs(p).forEach(function (t) { t.textContent = ''; }); });   // 예시 글자 지우고 씀
       var head = g.at(0, c.c), rowLab = g.at(c.r, 0);
       var name = [rowLab && rowLab !== c ? firstLine(rowLab.text) : '', head && head !== c && head !== rowLab ? firstLine(head.text) : ''].filter(String).join(' / ').slice(0, 40);
       if (setCellLines(T.sec.doc, c.tc, f.v, charPrOf(c.tc))) {
@@ -1383,6 +1419,22 @@ export const FILL = (function () {
             else if (rs === 1) rowH[r] = Math.max(rowH[r] || 0, +sz.getAttribute('height') || 0);
           });
         });
+        // 남는 높이(slack): 아무 칸도 여러 줄에 걸치지 않고, 글을 넣지 않은 행에서 칸 높이 − 실제 글 높이.
+        // 글을 넣은 칸이 늘어나는 만큼 여기서 줄여 표 전체 높이를 원래대로 유지 (예: '주요연혁' 큰 빈 칸)
+        var covered = {}, rowCells = {};
+        cells.forEach(function (c) { for (var r = c.r; r < c.r + c.rs; r++) { if (c.rs > 1) covered[r] = 1; (rowCells[r] = rowCells[r] || []).push(c); } });
+        var slack = {}, slackLeft = 0;
+        Object.keys(rowCells).forEach(function (r) {
+          if (covered[r]) return;
+          var m = Infinity;
+          rowCells[r].forEach(function (c) {
+            if (c.touched || hasTable(c.tc) || desc(c.tc, 'pic').length) { m = 0; return; }
+            var lh = laidHeight(c.tc); if (!lh) { m = 0; return; }
+            m = Math.min(m, (+c.sz.getAttribute('height') || 0) - c.mg.h - lh);
+          });
+          if (m > 300 && m < Infinity) { slack[r] = Math.floor(Math.min(m * 0.9, (+rowCells[r][0].sz.getAttribute('height') || 0) * 0.3)); slackLeft += slack[r]; }
+        });
+        var used = 0;
         cells.forEach(function (c) {
           if (!c.touched || hasTable(c.tc)) return;
           var avail = -c.mg.h; for (var r = c.r; r < c.r + c.rs; r++) avail += rowH[r] || 0;
@@ -1407,18 +1459,25 @@ export const FILL = (function () {
               if (nid !== id) { p.setAttribute('paraPrIDRef', nid); sec.changed = true; }
             }
           });
-          function need(s) {
-            return ps.reduce(function (sum, p) {
+          function need(s) {   // 줄마다 글자 높이 × 줄 간격(%) — 문단이 여러 개여도 문단 사이 줄 간격을 넣고, 마지막 줄만 글자 높이
+            var last = 0;
+            var tot = ps.reduce(function (sum, p) {
               var run = kids(p, 'run')[0], cp = cps[run && run.getAttribute('charPrIDRef')] || { h: 1000, k: 1 };
               var pp = pps[p.getAttribute('paraPrIDRef')] || { ls: 160, side: 0 }, h = Math.max(FIT_MIN_HEIGHT, cp.h * s);
               var n = linesOf(pText(p), Math.max(width * 0.3, width - pp.side) / (h * cp.k) / 1.06);
-              return sum + h * (n - 1) * pp.ls / 100 + h;
+              last = h * (pp.ls - 100) / 100;
+              return sum + h * n * pp.ls / 100;
             }, 0);
+            return tot - Math.max(0, last);
           }
           if (need(1) <= avail * 1.02) return;
+          var ex1 = need(1) - avail;
+          if (ex1 <= slackLeft - used) { used += ex1; sec.changed = true; return; }   // 같은 표의 남는 높이로 흡수 (글자 크기 그대로)
           if (st.diag) st.diag.push({ ctx: sec.ctxOf.get(cellPs(c.tc)[0]) || '', text: cellText(c.tc).slice(0, 80), avail: avail, need1: Math.round(need(1)), needMin: Math.round(need(FIT_MIN)), width: width });
           var s = 1, best = FIT_MIN;
-          for (s = 0.95; s >= FIT_MIN - 1e-9; s = Math.round((s - 0.05) * 100) / 100) { if (need(s) <= avail * 1.02) { best = s; break; } }
+          var room = avail + Math.max(0, slackLeft - used);
+          for (s = 0.95; s >= FIT_MIN - 1e-9; s = Math.round((s - 0.05) * 100) / 100) { if (need(s) <= room * 1.02) { best = s; break; } }
+          used += Math.max(0, Math.min(slackLeft - used, need(best) - avail));
           ps.forEach(function (p) {
             kids(p, 'run').forEach(function (run) {
               var id = run.getAttribute('charPrIDRef'); if (id == null) return;
@@ -1427,6 +1486,18 @@ export const FILL = (function () {
           });
           sec.changed = true; count++;
         });
+        if (used > 0) {   // 남는 높이가 큰 행부터 줄임
+          var left = Math.ceil(used);
+          Object.keys(slack).sort(function (a, b) { return slack[b] - slack[a]; }).forEach(function (r) {
+            if (left <= 0) return;
+            var h0 = +rowCells[r][0].sz.getAttribute('height') || 0;
+            var d = Math.min(slack[r], left, Math.floor(h0 * 0.3)); left -= d;   // 한 행은 30%까지만 줄임 (빈 행이 너무 납작해지지 않게)
+            rowCells[r].forEach(function (c) { c.sz.setAttribute('height', String((+c.sz.getAttribute('height') || 0) - d)); });
+          });
+          var tsz = kids(tbl, 'sz')[0];
+          if (tsz && tsz.getAttribute('height')) tsz.setAttribute('height', String(Math.max(0, (+tsz.getAttribute('height')) - (Math.ceil(used) - Math.max(0, left)))));
+          sec.changed = true;
+        }
       });
     });
     if (addedP.length) {
