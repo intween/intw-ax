@@ -873,7 +873,12 @@ export const FILL = (function () {
       var t = '', sib = holder;
       for (var k = 0; k < 3 && sib; k++) { sib = sib.previousElementSibling; if (sib && sib.localName === 'p') t += ' ' + pText(sib); }
       sib = holder;
-      for (k = 0; k < 6 && sib; k++) { sib = sib.nextElementSibling; if (sib && sib.localName === 'p') t += ' ' + pText(sib); }
+      for (k = 0; k < 6 && sib; k++) {
+        sib = sib.nextElementSibling; if (!sib || sib.localName !== 'p' || sib.getAttribute('pageBreak') === '1') break;
+        t += ' ' + pText(sib);
+        // 표 아래 '작성 유의사항' 상자(한 줄짜리 표)의 글도 봄 — 예: '경력 사항은 최근 3년간 참여 실적만 기재'
+        desc(sib, 'tbl').forEach(function (b) { if (b.getAttribute('rowCnt') === '1') t += ' ' + desc(b, 't').map(function (x) { return x.textContent; }).join(''); });
+      }
       return t;
     }
     /** '1,235,000,000 중 617,500,000 (50%)' → { total, share } (원) */
