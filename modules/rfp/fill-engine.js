@@ -1515,13 +1515,14 @@ export const FILL = (function () {
             return tot - Math.max(0, last);
           }
           if (need(1) <= avail * 1.02) return;
-          var ex1 = need(1) - avail;
-          if (ex1 <= slackLeft - used) { used += ex1; sec.changed = true; return; }   // 같은 표의 남는 높이로 흡수 (글자 크기 그대로)
+          // 한글이 실제로 그리는 높이가 추정보다 조금 큰 경우가 있어 10% 여유, 남는 높이는 80%까지만 씀
+          var SAFE = 1.1, ex1 = need(1) * SAFE - avail, spare = Math.max(0, (slackLeft - used) * 0.8);
+          if (ex1 <= spare) { used += ex1; sec.changed = true; return; }   // 같은 표의 남는 높이로 흡수 (글자 크기 그대로)
           if (st.diag) st.diag.push({ ctx: sec.ctxOf.get(cellPs(c.tc)[0]) || '', text: cellText(c.tc).slice(0, 80), avail: avail, need1: Math.round(need(1)), needMin: Math.round(need(FIT_MIN)), width: width });
           var s = 1, best = FIT_MIN;
-          var room = avail + Math.max(0, slackLeft - used);
-          for (s = 0.95; s >= FIT_MIN - 1e-9; s = Math.round((s - 0.05) * 100) / 100) { if (need(s) <= room * 1.02) { best = s; break; } }
-          used += Math.max(0, Math.min(slackLeft - used, need(best) - avail));
+          var room = avail + spare;
+          for (s = 0.95; s >= FIT_MIN - 1e-9; s = Math.round((s - 0.05) * 100) / 100) { if (need(s) * SAFE <= room) { best = s; break; } }
+          used += Math.max(0, Math.min(spare, need(best) * SAFE - avail));
           ps.forEach(function (p) {
             kids(p, 'run').forEach(function (run) {
               var id = run.getAttribute('charPrIDRef'); if (id == null) return;
