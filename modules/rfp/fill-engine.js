@@ -105,7 +105,10 @@ export const FILL = (function () {
   }
 
   /* 칸에 글자 넣기 — 칸의 기존 글자 모양(charPr)을 그대로 씀. 줄 배치 정보는 지워서 한글이 다시 계산하게 함 */
-  function dropLayout(p) { kids(p, 'linesegarray').forEach(function (x) { p.removeChild(x); }); }
+  // 줄 배치 캐시(linesegarray)를 지운다. 지운 것은 기억해 두었다가, 저장할 때 새 글이 한 줄에 들어가면 되돌린다
+  // (원본 캐시가 한글이 새로 계산한 배치보다 약간 촘촘한 경우가 많아, 지우기만 하면 꽉 찬 서식이 다음 쪽으로 밀림)
+  var SAVED_LS = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+  function dropLayout(p) { kids(p, 'linesegarray').forEach(function (x) { if (SAVED_LS && !SAVED_LS.has(p)) SAVED_LS.set(p, x); p.removeChild(x); }); }
   function setCell(doc, tc, text, refCharPr) {
     var p = cellPs(tc)[0]; if (!p) return false;
     var run = kids(p, 'run')[0];
@@ -1277,13 +1280,14 @@ export const FILL = (function () {
   /** 문단 하나가 폭(width, 글자높이 단위)에서 몇 줄이 되는지 (어절 단위 줄바꿈) */
   function linesOf(text, width) {
     if (!text) return 1;
+    width = Math.max(1, width || 0);   // 폭이 0 이하면 무한 반복이 되므로 최소 한 글자
     var lines = 1, x = 0;
     String(text).split(/( )/).forEach(function (w) {
       if (!w) return;
       var ww = 0; for (var i = 0; i < w.length; i++) ww += charW(w[i]);
       if (w === ' ') { if (x > 0) x += ww; return; }
       if (x > 0 && x + ww > width) { lines++; x = 0; }
-      while (ww > width) { lines++; ww -= width; } // 한 어절이 한 줄보다 길면 글자 단위로 끊김
+      if (ww > width) { var k = Math.ceil(ww / width) - 1; lines += k; ww -= k * width; } // 한 어절이 한 줄보다 길면 글자 단위로 끊김
       x += ww;
     });
     return lines;
@@ -1297,11 +1301,24 @@ export const FILL = (function () {
       cps[m[1]] = { xml: x, h: +((x.match(/\bheight="(\d+)"/) || [])[1] || 1000), k: (ratio / 100) * (1 + sp / 100) };
       maxId = Math.max(maxId, +m[1]);
     }
-    var pps = {}; re = /<hh:paraPr\b[^>]*\bid="(\d+)"[\s\S]*?<\/hh:paraPr>/g;
+    var pps = {}, maxPp = -1; re = /<hh:paraPr\b[^>]*\bid="(\d+)"[\s\S]*?<\/hh:paraPr>/g;
     while ((m = re.exec(hx))) {
       var ls = m[0].match(/<hh:lineSpacing\b[^>]*type="PERCENT"[^>]*value="(\d+)"/);
-      var ml = m[0].match(/<hc:left\b[^>]*value="(-?\d+)"/), mr = m[0].match(/<hc:right\b[^>]*value="(-?\d+)"/);
-      pps[m[1]] = { ls: ls ? +ls[1] : 160, side: (ml ? Math.max(0, +ml[1]) : 0) + (mr ? Math.max(0, +mr[1]) : 0) };
+      var ml = m[0].match(/<hc:left\b[^>]*value="(-?\d+)"/), mr = m[0].match(/<hc:right\b[^>]*value="(-?\d+)"/), mi = m[0].match(/<hc:intent\b[^>]*value="(-?\d+)"/);
+      var ind = mi ? +mi[1] : 0;
+      // 첫 줄 들여쓰기(+)는 첫 줄 폭을, 내어쓰기(-)는 둘째 줄부터의 폭을 줄인다 → 넉넉히 양쪽 다 빼고 계산
+      var lr = (ml ? Math.max(0, +ml[1]) : 0) + (mr ? Math.max(0, +mr[1]) : 0);
+      pps[m[1]] = { xml: m[0], ind: ind, lr: lr, ls: ls ? +ls[1] : 160, side: lr + Math.abs(ind) };
+      maxPp = Math.max(maxPp, +m[1]);
+    }
+    var madeP = {}, addedP = [];
+    function noIndent(id) { // 글을 넣은 칸의 첫 줄 들여쓰기 없애기 (빈 서식에 남은 들여쓰기 때문에 전화번호 같은 짧은 값도 두 줄이 됨)
+      if (madeP[id]) return madeP[id];
+      var q = pps[id]; if (!q || q.ind <= 0) return id;
+      var nid = String(++maxPp);
+      addedP.push(q.xml.replace(/\bid="\d+"/, 'id="' + nid + '"').replace(/(<hc:intent\b[^>]*value=")-?\d+"/g, '$10"'));
+      pps[nid] = { xml: '', ind: 0, lr: q.lr, ls: q.ls, side: q.lr };
+      return (madeP[id] = nid);
     }
     var made = {}, added = [], count = 0;
     function derived(id, s) {
@@ -1348,11 +1365,28 @@ export const FILL = (function () {
           var width = (+c.sz.getAttribute('width') || 0) - c.mg.w;
           if (width <= 0 || avail <= 0) return;
           var ps = cellPs(c.tc).filter(function (p) { return !desc(p, 'tbl').length && !desc(p, 'pic').length; });
+          ps.forEach(function (p) {
+            if (kids(p, 'linesegarray').length || isBlank(pText(p))) return;   // 원래 글은 그대로
+            var id = p.getAttribute('paraPrIDRef'), q = pps[id] || { ind: 0, lr: 0 };
+            var run = kids(p, 'run')[0], cp = cps[run && run.getAttribute('charPrIDRef')] || { h: 1000, k: 1 };
+            var unit = cp.h * cp.k * 1.06, txt = pText(p);
+            // 한 줄에 들어가면: 원래 줄 배치를 되돌려 한글이 칸을 다시 계산하지 않게 함
+            var saved = SAVED_LS && SAVED_LS.get(p);
+            if (saved && kids(saved, 'lineseg').length === 1 && linesOf(txt, (width - q.lr - Math.max(0, q.ind)) / unit) === 1) {
+              var seg = kids(saved, 'lineseg')[0]; seg.setAttribute('textpos', '0');
+              p.appendChild(saved); sec.changed = true; return;
+            }
+            // 첫 줄 들여쓰기 때문에 넘치면 들여쓰기를 없앰
+            if (q.ind > 0 && linesOf(txt, (width - q.lr - q.ind) / unit) > linesOf(txt, (width - q.lr) / unit)) {
+              var nid = noIndent(id);
+              if (nid !== id) { p.setAttribute('paraPrIDRef', nid); sec.changed = true; }
+            }
+          });
           function need(s) {
             return ps.reduce(function (sum, p) {
               var run = kids(p, 'run')[0], cp = cps[run && run.getAttribute('charPrIDRef')] || { h: 1000, k: 1 };
               var pp = pps[p.getAttribute('paraPrIDRef')] || { ls: 160, side: 0 }, h = Math.max(FIT_MIN_HEIGHT, cp.h * s);
-              var n = linesOf(pText(p), (width - pp.side) / (h * cp.k) / 1.06);
+              var n = linesOf(pText(p), Math.max(width * 0.3, width - pp.side) / (h * cp.k) / 1.06);
               return sum + h * (n - 1) * pp.ls / 100 + h;
             }, 0);
           }
@@ -1370,6 +1404,11 @@ export const FILL = (function () {
         });
       });
     });
+    if (addedP.length) {
+      hx = hx.replace(/<\/hh:paraProperties>/, addedP.join('') + '</hh:paraProperties>')
+        .replace(/(<hh:paraProperties\b[^>]*itemCnt=")(\d+)"/, function (_, a, n) { return a + (+n + addedP.length) + '"'; });
+      st.zip[hpath] = strToU8(hx);
+    }
     if (added.length) {
       hx = hx.replace(/<\/hh:charProperties>/, added.join('') + '</hh:charProperties>')
         .replace(/(<hh:charProperties\b[^>]*itemCnt=")(\d+)"/, function (_, a, n) { return a + (+n + added.length) + '"'; });
