@@ -879,7 +879,12 @@ export const FILL = (function () {
     }
     /** 행이 모자라면 같은 모양 행을 더 붙임 */
     function grow(sec, tbl, g, h, need, label) {
-      var rows = dataRows(g, h), free = rows.filter(function (x) { return x.blanks === h.cols.length || x.blanks >= h.cols.length - 1; });
+      var rows = dataRows(g, h), key = h.cols.filter(function (x) { return x.kind === 'name'; })[0] || h.cols.filter(function (x) { return x.kind === 'pname'; })[0];
+      // 빈 줄: 성명(또는 사업명) 칸이 비어 있는 줄 — '▢ 동의 / ▢ 거부' · '참여인력'처럼 미리 인쇄된 칸이 있어도 빈 줄로 봄
+      var free = rows.filter(function (x) {
+        if (key) { var kc = g.at(x.r, key.c); return kc && kc.r === x.r && isBlank(kc.text); }
+        return x.blanks === h.cols.length || x.blanks >= h.cols.length - 1;
+      });
       if (need <= free.length || !rows.length) return;
       var last = rows[rows.length - 1].r, add = Math.min(need - free.length, 20);
       if (addRows(tbl, last, add)) { sec.changed = true; report.push({ ctx: ctxCell(sec, g.cells[0].tc), field: '표 행 추가', value: add + '행', how: '기준 데이터 · ' + label }); }
