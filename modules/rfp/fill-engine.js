@@ -1448,7 +1448,8 @@ export const FILL = (function () {
     var cps = {}, maxId = -1, re = /<hh:charPr\b[^>]*\bid="(\d+)"[\s\S]*?<\/hh:charPr>/g, m;
     while ((m = re.exec(hx))) {
       var x = m[0], ratio = +((x.match(/<hh:ratio\b[^>]*\bhangul="(\d+)"/) || [])[1] || 100), sp = +((x.match(/<hh:spacing\b[^>]*\bhangul="(-?\d+)"/) || [])[1] || 0);
-      cps[m[1]] = { xml: x, h: +((x.match(/\bheight="(\d+)"/) || [])[1] || 1000), k: (ratio / 100) * (1 + sp / 100) };
+      cps[m[1]] = { xml: x, h: +((x.match(/\bheight="(\d+)"/) || [])[1] || 1000), k: (ratio / 100) * (1 + sp / 100),
+        deco: /<hh:bold\s*\/>|<hh:italic\s*\/>/.test(x) || /<hh:underline\b[^>]*\btype="(?!NONE)[A-Z_]+"/.test(x) };
       maxId = Math.max(maxId, +m[1]);
     }
     var pps = {}, maxPp = -1; re = /<hh:paraPr\b[^>]*\bid="(\d+)"[\s\S]*?<\/hh:paraPr>/g;
@@ -1471,14 +1472,20 @@ export const FILL = (function () {
       return (madeP[id] = nid);
     }
     var made = {}, added = [], count = 0;
-    function derived(id, s) {
-      var key = id + '@' + s; if (made[key]) return made[key];
+    function derived(id, s, abs, plain) {   // s: 배율, abs: 정확한 높이(있으면 우선), plain: 굵게·기울임·밑줄 없앰
       var c = cps[id]; if (!c) return id;
-      var nid = String(++maxId), h = Math.max(FIT_MIN_HEIGHT, Math.round(c.h * s));
-      added.push(c.xml.replace(/\bid="\d+"/, 'id="' + nid + '"').replace(/\bheight="\d+"/, 'height="' + h + '"'));
-      cps[nid] = { xml: '', h: h, k: c.k };
+      var h = Math.max(FIT_MIN_HEIGHT, Math.round(abs || c.h * s));
+      plain = plain && c.deco;
+      if (h === c.h && !plain) return id;
+      var key = id + '@' + h + (plain ? 'p' : ''); if (made[key]) return made[key];
+      var nid = String(++maxId), x = c.xml.replace(/\bid="\d+"/, 'id="' + nid + '"').replace(/\bheight="\d+"/, 'height="' + h + '"');
+      if (plain) x = x.replace(/<hh:bold\s*\/>/g, '').replace(/<hh:italic\s*\/>/g, '').replace(/(<hh:underline\b[^>]*\btype=")[A-Z_]+"/, '$1NONE"');
+      added.push(x);
+      cps[nid] = { xml: x, h: h, k: c.k, deco: false };
       return (made[key] = nid);
     }
+    // 같은 표(복사된 같은 서식 포함)에 넣은 글은 글자 크기·모양을 하나로 맞춤 — 칸마다 따로 줄이면 6pt·11pt가 섞여 보임
+    var unify = [];   // { tbl, p, s }
     // 원래 한 줄이던 문단(표 칸·본문 모두): 새 글이 원래 줄 폭(horzsize)에 들어가면 원래 줄 배치를 되돌리고,
     // 조금 넘치면(75%까지) 글자를 줄여 한 줄로 맞춤 → "주 소 : …" 같은 줄이 두 줄이 되어 서식이 다음 쪽으로 밀리는 것 방지
     var docs = st.secs.map(function (x) { return x.doc; });
@@ -1495,15 +1502,47 @@ export const FILL = (function () {
       });
       var sc = wid <= w ? 1 : w / wid;
       if (sc < 0.75) return false;                       // 많이 넘치면 한글이 여러 줄로 배치 (칸 맞춤에서 처리)
-      if (sc < 1) {
-        var s2 = Math.floor(sc * 20) / 20;               // 0.05 단위로 내림
-        runs.forEach(function (run) { var id = run.getAttribute('charPrIDRef'); if (id != null) run.setAttribute('charPrIDRef', derived(id, s2)); });
-        count++;
-      }
+      var s2 = sc < 1 ? Math.floor(sc * 20) / 20 : 1;     // 0.05 단위로 내림
+      var tb = upTbl(p);
+      if (tb) unify.push({ tbl: tb, p: p, s: s2 });
+      else if (s2 < 1) runs.forEach(function (run) { var id = run.getAttribute('charPrIDRef'); if (id != null) run.setAttribute('charPrIDRef', derived(id, s2)); });
+      if (s2 < 1) count++;
       segs[0].setAttribute('textpos', '0');
       p.appendChild(saved); st.secs[di].changed = true;
       return false;
     });
+    function upTbl(n) { for (n = n && n.parentNode; n; n = n.parentNode) if (n.localName === 'tbl') return n; return null; }
+    function formKey(tbl) {   // 복사된 같은 서식은 같은 열쇠: 행·열 수 + 앞쪽 원래 글자
+      var fixed = [];
+      desc(tbl, 'tc').some(function (tc) {
+        var ps = cellPs(tc), t = ps.filter(function (p) { return kids(p, 'linesegarray').length; }).map(pText).join('').replace(/\s+/g, '');
+        if (t) fixed.push(t); return fixed.length >= 4;
+      });
+      return tbl.getAttribute('rowCnt') + 'x' + tbl.getAttribute('colCnt') + '|' + fixed.join('|');
+    }
+    function applyUnify() {
+      var groups = {}, keys = new Map();
+      unify.forEach(function (u) {
+        if (!u.p.parentNode) return;
+        var k = keys.get(u.tbl); if (k == null) { k = formKey(u.tbl); keys.set(u.tbl, k); }
+        (groups[k] = groups[k] || []).push(u);
+      });
+      Object.keys(groups).forEach(function (k) {
+        var g = groups[k], runs = [];
+        g.forEach(function (u) { kids(u.p, 'run').forEach(function (run) { if (run.getAttribute('charPrIDRef') != null && !isBlank(kids(run, 't').map(function (x) { return x.textContent; }).join(''))) runs.push({ run: run, s: u.s }); }); });
+        if (!runs.length) return;
+        // 목표 크기 = 이 서식에서 가장 작게 줄인 글자 크기 (원래 더 작은 글자는 키우지 않음)
+        var target = Infinity, plainN = 0;
+        runs.forEach(function (x) { var c = cps[x.run.getAttribute('charPrIDRef')] || { h: 1000 }; target = Math.min(target, Math.max(FIT_MIN_HEIGHT, Math.round(c.h * x.s))); if (!c.deco) plainN++; });
+        var plain = plainN * 2 >= runs.length;   // 대부분 보통 글씨면 굵게·밑줄 섞인 것도 보통으로
+        runs.forEach(function (x) {
+          var id = x.run.getAttribute('charPrIDRef'), c = cps[id] || { h: 1000 };
+          var nid = derived(id, 1, Math.min(c.h, target), plain);
+          if (nid !== id) x.run.setAttribute('charPrIDRef', nid);
+        });
+      });
+      st.secs.forEach(function (sec) { sec.changed = true; });
+    }
     function margins(tc, tbl) {
       var cm = kids(tc, 'cellMargin')[0], im = kids(tbl, 'inMargin')[0];
       var src = tc.getAttribute('hasMargin') === '1' && cm ? cm : (im || cm);
@@ -1556,6 +1595,7 @@ export const FILL = (function () {
           var width = (+c.sz.getAttribute('width') || 0) - c.mg.w;
           if (width <= 0 || avail <= 0) return;
           var ps = cellPs(c.tc).filter(function (p) { return !desc(p, 'tbl').length && !desc(p, 'pic').length; });
+          ps.forEach(function (p) { if (!kids(p, 'linesegarray').length && !isBlank(pText(p))) unify.push({ tbl: tbl, p: p, s: 1 }); });
           ps.forEach(function (p) {
             if (kids(p, 'linesegarray').length || isBlank(pText(p))) return;   // 원래 글은 그대로
             var id = p.getAttribute('paraPrIDRef'), q = pps[id] || { ind: 0, lr: 0 };
@@ -1593,12 +1633,7 @@ export const FILL = (function () {
           var room = avail + spare;
           for (s = 0.95; s >= FIT_MIN - 1e-9; s = Math.round((s - 0.05) * 100) / 100) { if (need(s) * SAFE <= room) { best = s; break; } }
           used += Math.max(0, Math.min(spare, need(best) * SAFE - avail));
-          ps.forEach(function (p) {
-            kids(p, 'run').forEach(function (run) {
-              var id = run.getAttribute('charPrIDRef'); if (id == null) return;
-              run.setAttribute('charPrIDRef', derived(id, best));
-            });
-          });
+          unify.forEach(function (u) { if (u.tbl === tbl && ps.indexOf(u.p) > -1) u.s = Math.min(u.s, best); });
           sec.changed = true; count++;
         });
         if (used > 0) {   // 남는 높이가 큰 행부터 줄임
@@ -1615,6 +1650,7 @@ export const FILL = (function () {
         }
       });
     });
+    applyUnify();
     if (addedP.length) {
       hx = hx.replace(/<\/hh:paraProperties>/, addedP.join('') + '</hh:paraProperties>')
         .replace(/(<hh:paraProperties\b[^>]*itemCnt=")(\d+)"/, function (_, a, n) { return a + (+n + addedP.length) + '"'; });
