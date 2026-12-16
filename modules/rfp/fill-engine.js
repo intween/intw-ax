@@ -596,6 +596,13 @@ export const FILL = (function () {
     (adds || []).forEach(function (a) {
       var T = st.tables[a.t]; if (!T || done[a.t]) return;
       done[a.t] = 1;
+      // 아직 빈 줄이 남은 표는 늘리지 않음 (늘리면 서식 아래 줄이 다음 쪽으로 밀림)
+      var gg = grid(T.tbl), spare = 0, maxR = Math.max.apply(null, gg.cells.map(function (c) { return c.r; }));
+      for (var rr = 1; rr <= maxR; rr++) {
+        var rcs = gg.cells.filter(function (c) { return c.r === rr; });
+        if (rcs.length && rcs.every(function (c) { return isBlank(c.text) || /[▢□☐]/.test(c.text) || /^\d{1,2}$/.test(norm(c.text)) || norm(c.text).length <= 6 && /인력|참여|비고|기타/.test(c.text); }) && rcs.some(function (c) { return isBlank(c.text); })) spare++;
+      }
+      if (spare) { report.push({ ctx: ctxCell(T.sec, gg.cells[0].tc), field: '표 행 추가', value: '안 함', how: '빈 줄 ' + spare + '개가 남아 있어 행을 늘리지 않았어요' }); return; }
       if (addRows(T.tbl, a.after, a.n)) { T.sec.changed = true; report.push({ ctx: ctxCell(T.sec, grid(T.tbl).cells[0].tc), field: '표 행 추가', value: a.n + '행', how: 'AI (인원·실적이 칸보다 많아서)' }); }
       else report.push({ ctx: ctxCell(T.sec, grid(T.tbl).cells[0].tc), field: '표 행 추가', value: '못 함', how: '합쳐진 칸 때문에 행을 늘리지 못했어요 — 한글에서 직접 추가' });
     });
@@ -1022,8 +1029,12 @@ export const FILL = (function () {
             var label = '';
             if (roleCol) { var rc = g.at(row.r, roleCol.c); if (rc && !isBlank(rc.text)) label = rc.text; }
             if (!label) { var c0 = g.at(row.r, 0); if (c0 && c0 !== nc && !isBlank(c0.text) && !/^\d+$/.test(c0.text.trim())) label = c0.text; }
+            // 비고 칸 등에 미리 인쇄된 '대표자' · '책임자(PM)' · '참여인력' 같은 줄 이름
+            var rowTag = g.cells.filter(function (c) { return c.r === row.r && c !== nc && !isBlank(c.text) && !/[▢□☐○]/.test(c.text) && norm(c.text).length <= 12; }).map(function (c) { return norm(c.text); }).join(' ');
             var t;
-            if (!pmUsed && (/총괄|책임자|PM|사업책임/.test(label) || !label)) { t = team[0]; pmUsed = true; }
+            var ceoN = String((d.co || {})['대표자'] || '');
+            if (/대표자|대표이사/.test(rowTag + ' ' + norm(label)) && ceoN) t = { x: { name: ceoN, role: '대표자', field: '', duty: '' }, ceo: true };
+            else if (!pmUsed && (/총괄|책임자|PM|사업책임/.test(label + ' ' + rowTag) || !label && !/참여/.test(rowTag))) { t = team[0]; pmUsed = true; }
             else t = queue.shift();
             if (!t) return;
             seq++;
