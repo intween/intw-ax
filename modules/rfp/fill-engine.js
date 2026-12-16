@@ -750,7 +750,7 @@ export const FILL = (function () {
   var COLK = [
     ['no', /^(순번|번호|연번|NO|No|no)$/],
     ['name', /^(성명|이름|성명한글|참여자|참여자성명|인력명|참여인력성명)$/],
-    ['pos', /^(직위|직급|직책|직위직급|직급직위|직위직책)$/],
+    ['pos', /^(직위|직급|직책|회사직책|현직위|직위직급|직급직위|직위직책)$/],
     ['dept', /^(소속|소속기관|소속회사|소속부서|소속업체)$/],
     ['birth', /^(생년월일|출생년월일|생년|생년월)$/],
     ['age', /^(연령|나이|만나이|연령세)$/],
@@ -758,7 +758,7 @@ export const FILL = (function () {
     ['duty', /^(담당업무|주요업무|업무내용|수행업무|주요담당업무|담당역할|담당|역할및담당업무|담당업무및역할|담당업무및직위|직위및담당업무|담당업무직위|역할및직위)$/],
     ['rate', /^(참여율|참여율%|투입율|투입률|참여비율|투입비율)$/],
     ['period', /^(기간|사업기간|수행기간|계약기간|참여기간|용역기간|과업기간|투입기간|참여예정기간|수행기간년월)$/],
-    ['career', /^(경력|경력기간|해당분야경력|관련분야경력|경력년수|경력연수|총경력|관련경력기간|해당분야경력년수|경력년)$/],
+    ['career', /^(경력|경력기간|해당분야경력|해당분야근무경력|관련분야경력|경력년수|경력연수|총경력|관련경력기간|해당분야경력년수|경력년)$/],
     ['tenure', /^(근속|근속기간|재직기간|근무기간|당사근무기간|회사근속|당사근속기간|입사일)$/],
     ['edu', /^(학력|최종학력|최종학교|출신학교|학교명|학교)$/],
     ['major', /^(전공|학과|전공학과)$/],
@@ -771,6 +771,7 @@ export const FILL = (function () {
     ['amount', /^(금액|계약금액|사업비|용역금액|사업금액|계약금액원|계약금액천원|계약금액백만원|금액원|금액천원|금액백만원|사업비원|사업비천원|사업비백만원|용역비|계약액)$/],
     ['year', /^(연도|년도|연월|년월|일자|연월일|년월일|시기|날짜|년)$/],
     ['joint', /^(타사와공동프로젝트수행여부|공동프로젝트수행여부|공동수행여부|공동수급여부|공동수행|공동이행여부)$/],
+    ['company', /^(당시근무처|근무처|당시소속|당시소속회사|직장명|근무회사|회사명)$/],
     ['skip', /^(연락처|전화|전화번호|비고|서명|동의여부|휴대폰|이메일)$/],
     ['content', /^(주요콘텐츠|내용|주요내용|사업내용|주요연혁|연혁|연혁내용|사업개요|용역개요|개요|주요사업내용|과업내용|수행내용|주요수행내용|비고내용)$/]
   ];
@@ -848,7 +849,7 @@ export const FILL = (function () {
       }
       return false;
     }
-    function isTpl(text) { return /^(만세|년개월|년월|총명|명|_*건|년월[~～]년월\(년개월\))$/.test(String(text || '').replace(/[\s_]/g, '')); }
+    function isTpl(text) { return /^(만세|세|년개월|년월|총명|명|_*건|년월[~～]년월\(년개월\))$/.test(String(text || '').replace(/[\s_]/g, '')); }
     /* 머리글 행 찾기 → { r, cols: [{c, kind, text}] } */
     function header(g, must, maxScan) {
       var rows = {}; g.cells.forEach(function (c) { (rows[c.r] = rows[c.r] || []).push(c); });
@@ -885,6 +886,7 @@ export const FILL = (function () {
         var rowCells = g.cells.filter(function (c) { return c.r === r; });
         if (!rowCells.length) continue;
         if (rowCells.some(function (c) { return /^(합계|총계|소계|계|합 계|누계|누 계)$/.test(String(c.text).trim()); })) break;
+        if (rowCells.length === 1 && rowCells[0].cs > 1 && rowCells[0].cs >= Math.max.apply(null, g.cells.map(function (c) { return c.c + c.cs; })) && !isBlank(rowCells[0].text)) break;   // 표 폭 전체 제목 줄 = 다음 묶음
         var blanks = h.cols.filter(function (col) { var c = g.at(r, col.c); return c && c.r === r && isBlank(c.text) && !hasTable(c.tc); }).length;
         out.push({ r: r, blanks: blanks });
       }
@@ -1036,6 +1038,8 @@ export const FILL = (function () {
       desc(sec.root, 'tbl').forEach(function (tbl) {
         var g = grid(tbl), ctx = ctxCell(sec, g.cells[0].tc); tblCtx = ctx;
         var h = header(g);
+        // 한 표에 여러 묶음(예: '해당분야 근무경력' 아래 '주요사업 참여 경력')이 있으면 사업명 머리글을 아래쪽까지 찾음
+        if (!h || h.kinds.indexOf('pname') < 0) { var hp = header(g, 'pname', 99); if (hp && (!h || hp.r > h.r)) h = hp; }
         var has = function (k) { return !!h && h.kinds.indexOf(k) > -1; };
         curKinds = h ? h.kinds : g.cells.map(function (c) { return colKind(c.text); }).filter(String);
 
@@ -1079,8 +1083,22 @@ export const FILL = (function () {
         if (nameLab) {
           personPtr++; curPerson = team[personPtr] || null; personCtx = ctx;
           if (!curPerson) { if (team.length) extra++; return; }
+          var pinfo = staffBy(curPerson.x.name), ps0 = pinfo.s, pr0 = pinfo.r;
+          var school = String(ps0['최종학교'] || pr0['최종학력-학교'] || '').trim(), major = String(ps0['전공'] || pr0['최종학력-전공'] || '').trim();
+          var grad = String(ps0['졸업년월'] || pr0['최종학력-졸업년월'] || '').trim();
+          g.cells.forEach(function (c) {   // 칸 안에 항목 이름이 인쇄된 학력 칸: '○○ 학교 ○○ 전공' · '졸업일자 :'
+            var tn = String(c.text || '').replace(/\s+/g, '');
+            if (/^학교전공$/.test(tn) && (school || major)) {
+              var sv = (school ? (/학교$|대학$|대학원$|원$/.test(school) ? school : school + ' 학교') : '') + (major ? '   ' + major + (/전공$/.test(major) ? '' : ' 전공') : '');
+              if (overwrite(sec, c.tc, sv.trim())) report.push({ ctx: ctx, field: curPerson.x.name + ' · 학력', value: sv.trim(), how: '기준 데이터 · 투입인력' });
+            } else if (/^졸업(일자|년월|연월|년도|일)?[:：]?$/.test(tn) && grad) {
+              var gv = String(c.text).replace(/\s+$/, '').replace(/[:：]?$/, function (m) { return (m || ' :') + ' '; }) + dot(grad);
+              if (overwrite(sec, c.tc, gv.trim())) report.push({ ctx: ctx, field: curPerson.x.name + ' · 졸업일자', value: dot(grad), how: '기준 데이터 · 투입인력' });
+            }
+          });
+          g = grid(tbl);
           g.cells.forEach(function (c) {
-            var k = colKind(c.text); if (!k || ['pname', 'client', 'amount', 'year', 'content', 'no'].indexOf(k) > -1) return;
+            var k = colKind(c.text); if (!k || ['pname', 'client', 'amount', 'year', 'content', 'no', 'company'].indexOf(k) > -1) return;
             var rt = g.at(c.r, c.c + c.cs); if (!rt || rt === c || colKind(rt.text)) return;
             put(sec, tbl, rt.r, rt.c, personVal(curPerson, k, c.text), curPerson.x.name + ' · ' + firstLine(c.text).trim(), '기준 데이터 · 개인 이력');
           });
@@ -1131,17 +1149,33 @@ export const FILL = (function () {
             var hs = (d.hist || []).filter(function (x) { return x['성명'] === curPerson.x.name && x['구분'] === '사업수행' && (!cy || +String(x['종료'] || x['시작']).slice(0, 4) >= Y - cy); })
               .map(function (x) { return { x: x, s: textScore(w, x['내용'] + ' ' + x['세부내용']).s }; })
               .sort(function (a, b) { return b.s - a.s || String(b.x['시작']).localeCompare(String(a.x['시작'])); });
+            // 같은 표 위쪽 '해당분야 근무경력' 묶음(회사명 | 근무기간 | 담당업무): 제안사 근무 한 줄
+            var hc = (function () {
+              var rows = {}; g.cells.forEach(function (c) { if (c.r < h.r) (rows[c.r] = rows[c.r] || []).push(c); });
+              var rr = Object.keys(rows).map(Number).filter(function (r) { return rows[r].some(function (c) { return colKind(c.text) === 'company'; }) && rows[r].some(function (c) { return /tenure|period/.test(colKind(c.text) || ''); }); })[0];
+              return rr == null ? null : rows[rr];
+            })();
+            if (hc) {
+              var ps1 = staffBy(curPerson.x.name).s, row1 = Math.max.apply(null, hc.map(function (c) { return c.r + c.rs - 1; })) + 1;
+              hc.forEach(function (col) {
+                var k = colKind(col.text);
+                var v = k === 'company' ? ((d.co && d.co['상호']) || '') : (k === 'tenure' || k === 'period') ? (ps1['입사일'] ? dot(ps1['입사일']) + ' ~ 현재' : '')
+                  : k === 'duty' ? [personVal(curPerson, 'pos'), curPerson.x.duty || curPerson.x.field || ''].filter(String).join(' / ') : '';
+                put(sec, tbl, row1, col.c, v, curPerson.x.name + ' 근무경력 · ' + firstLine(col.text).trim(), '기준 데이터 · 투입인력');
+              });
+            }
             var free0 = dataRows(g, h).filter(function (x) { return x.blanks; }).length;
-            var want = Math.min(hs.length, Math.max(free0, 6));
+            var want = Math.min(hs.length, Math.max(free0, 8));   // 주요사업 경력은 5건 이상(자료가 있으면 8건까지)
             grow(sec, tbl, g, h, want, curPerson.x.name + ' 경력');
             g = grid(tbl);
             var pick = hs.slice(0, Math.max(want, 0)).map(function (y) { return y.x; }).sort(function (a, b) { return String(b['시작']).localeCompare(String(a['시작'])); });
+            if (hs.length && hs.length < 5) notes.push(curPerson.x.name + '님 사업수행 이력이 ' + hs.length + '건뿐이라 경력 표에 ' + hs.length + '건만 넣었어요 — 「인력이력」에 더 넣으면 5건 이상 채워요.');
             if (!hs.length) notes.push(curPerson.x.name + '님 사업수행 이력이 ' + (cy ? '최근 ' + cy + '년 안에 ' : '') + '없어 경력 표를 비웠어요 — 기준 데이터의 「인력이력」에 추가해 주세요.');
             dataRows(g, h).filter(function (x) { return x.blanks; }).forEach(function (row, i) {
               var x = pick[i]; if (!x) return;
               h.cols.forEach(function (col) {
                 var v = col.kind === 'no' ? String(i + 1) : col.kind === 'pname' ? x['내용'] : col.kind === 'client' ? x['발주처'] : col.kind === 'period' ? [dot(x['시작']), dot(x['종료'])].filter(String).join(' ~ ')
-                  : col.kind === 'duty' || col.kind === 'role' ? (x['담당업무'] || '') + (/직위/.test(norm(col.text)) && personVal(curPerson, 'pos') ? ' / ' + personVal(curPerson, 'pos') : '') : col.kind === 'content' ? x['세부내용'] : col.kind === 'year' ? String(x['시작']).slice(0, 4) : '';
+                  : col.kind === 'company' ? ((d.co && d.co['상호']) || '') : col.kind === 'duty' || col.kind === 'role' ? (x['담당업무'] || '') + (/직위/.test(norm(col.text)) && personVal(curPerson, 'pos') ? ' / ' + personVal(curPerson, 'pos') : '') : col.kind === 'content' ? x['세부내용'] : col.kind === 'year' ? String(x['시작']).slice(0, 4) : '';
                 put(sec, tbl, row.r, col.c, v, curPerson.x.name + ' 경력 · ' + firstLine(col.text).trim(), '기준 데이터 · 개인 이력');
               });
             });
