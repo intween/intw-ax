@@ -24,7 +24,7 @@ export const FILL = (function () {
   /** 서식의 안내·예시 글자 (예: 'PM/ 00부문 00담당', '○○대학교', 'OO팀') — 실제 값으로 바꿔 넣을 칸 */
   function isGuide(s) {
     var t = String(s || '').replace(/\s/g, '');
-    return t.length > 0 && t.length <= 30 && /(○○|〇〇|OO|ㅇㅇ|△△|00(부문|담당|팀|대학교?|기관|분야|업무|사업|본부|실|과))/.test(t);
+    return t.length > 0 && t.length <= 30 && /(○○|〇〇|◯◯|OO|ㅇㅇ|△△|00(부문|담당|팀|대학교?|기관|분야|업무|사업|본부|실|과))/.test(t);
   }
 
   /* 항목 이름 → 넣을 값 (@는 과업 정보) */
