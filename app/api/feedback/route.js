@@ -84,5 +84,7 @@ export async function DELETE(request) {
   if (!id) return reply({ error: '지울 의견을 확인해 주세요.' }, 400);
   const { data, error } = await db.from('p2_feedback').delete().eq('id', id).select('screenshot_path');
   if (error) return reply({ error: '지우지 못했습니다.' }, 503);
+  const shots = (data || []).map(row => row.screenshot_path).filter(Boolean);
+  if (shots.length) await db.storage.from('p2-feedback').remove(shots);
   return reply({ deleted: data?.length ?? 0 });
 }

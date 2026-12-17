@@ -248,6 +248,9 @@ create policy p2_feedback_shots_read on storage.objects for select to authentica
 drop policy if exists p2_feedback_shots_insert on storage.objects;
 create policy p2_feedback_shots_insert on storage.objects for insert to authenticated
   with check (bucket_id = 'p2-feedback' and (storage.foldername(name))[1] = (select auth.uid())::text and (select p2_private.is_active()));
+drop policy if exists p2_feedback_shots_delete on storage.objects;
+create policy p2_feedback_shots_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'p2-feedback' and (select p2_private.is_manager()));
 
 -- 5) 자동 개선 작업 ---------------------------------------------------------------
 -- 사용자(또는 관리자)가 부른다: 내 긴급 의견(대기) 또는 관리자가 다시 맡기기(p_force). 하루 한도·중복 실행을 본다.
