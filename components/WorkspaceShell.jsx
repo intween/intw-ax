@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import Feedback from './Feedback';
 
 export function useWorkspaceSection(key, fallback, initial = fallback) {
   const read = () => new URLSearchParams(window.location.search).get(key) || fallback;
@@ -100,5 +101,6 @@ export default function WorkspaceShell({ role, active, owner = false, manage = f
       {title && <div className="portal-intro"><h1>{title}</h1>{description && <p className="muted">{description}</p>}</div>}
       {children}
     </main>
+    {active && <Feedback />}
   </div>;
 }

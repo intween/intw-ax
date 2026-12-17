@@ -10,9 +10,11 @@ export const adminItems = [
   ['/admin/people', '인력 데이터', 'people', false],
   ['/admin/performance', '실적 데이터', 'chart', false],
   ['/admin/cards', '출입번호', 'key', false],
+  ['/admin/feedback', '의견함', 'inbox', false],
   ['/admin/access', '계정·권한', 'key', true],
   ['/admin/activity', '활동 기록', 'clock', true],
   ['/admin/display', '화면 설정', 'settings', true],
+  ['/admin/keys', '연동 키', 'link', true],
 ];
 
 export default function AdminNav({ owner }) {
